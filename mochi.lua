@@ -1,3 +1,20 @@
+--[[
+	Mochi UI for Roblox
+	Ported from the web preview in "MOCHI UI/UI" (mochi.js and mochi.css).
+
+	local Mochi = loadstring(game:HttpGet("<url>"))()
+	Mochi:Notify({ Title = "Hi", Content = "Mochi is loaded", Type = "Success" })
+
+	local Window = Mochi:CreateWindow({ Title = "Mochi Hub", SubTitle = "v1.0" })
+	local Main = Window:AddTab({ Title = "Main", Icon = "home" })
+	Main:AddToggle("AutoFarm", { Title = "Auto Farm", Icon = "zap" })
+
+	The mochi-ui skill and the docs folder have the whole API. fresh-starter-ui.lua is the
+	starter every hub is copied from.
+
+	Everything is drawn with Frames, UICorner, UIStroke, UIGradient and TweenService.
+]]
+
 local Mochi = {
 	Version = "1.2.1",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
@@ -53,6 +70,8 @@ local function args(self, o, owner)
 	return o or {}
 end
 
+-- User callbacks run in their own thread with no pcall around them. Some executors'
+-- pcall can't yield, and this way an error prints with a stack trace.
 local function safeCall(f, ...)
 	if type(f) == "function" then task.spawn(f, ...) end
 end
@@ -1593,8 +1612,11 @@ local function layoutNotifs()
 	end
 end
 
--- Mochi:Notify({ Title, Content, SubContent, Duration = 5, Type = "Info" })
+-- Mochi:Notify({ Title, Content, SubContent, Duration = 5, Type = "Info", Image })
 -- Type is Info, Success, Warning or Error and picks the colour and the mochi's mood.
+-- Image replaces the mochi with a picture: an image id ("rbxassetid://..."), a GuiObject
+-- (parented into the square and sized to fill it), or a function(square) that draws into
+-- the square itself. With an image the square is 46 px instead of 38.
 -- Duration 0 keeps it up until closed. Returns { Close = function }.
 function Mochi.Notify(self, o)
 	o = args(self, o, Mochi)
@@ -1606,9 +1628,12 @@ function Mochi.Notify(self, o)
 	if not MOODS[kind] then kind = "info" end
 	local acc = TYPE_COLOR[kind]
 	local stack = notifLayer()
+	local image = o.Image
+	if not (type(image) == "string" or type(image) == "function" or (typeof(image) == "Instance" and image:IsA("GuiObject"))) then image = nil end
+	local FACE = image and 46 or 38
 
-	-- Layout: padding 12 10 15 12, face 38, gap 10, body, gap 10, close 24
-	local bodyX = 12 + 38 + 10
+	-- Layout: padding 12 10 15 12, face 38 (46 with an image), gap 10, body, gap 10, close 24
+	local bodyX = 12 + FACE + 10
 	local bodyW = NW - bodyX - 10 - 24 - 10
 	local _, titleH = textBlock(title, F_HEAD, 14.5, bodyW, 1)
 	local y = 13
@@ -1625,7 +1650,7 @@ function Mochi.Notify(self, o)
 		subY = y + 1
 		y = subY + subH
 	end
-	local H = math.max(y, 12 + 38) + 15
+	local H = math.max(y, 12 + FACE) + 15
 
 	local n = { h = H, y = 0 }
 	local holder = frame(stack, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, NW * 1.1, 1, 0), Size = UDim2.fromOffset(NW, H) })
@@ -1637,10 +1662,27 @@ function Mochi.Notify(self, o)
 	stroke(card, "strokeStrong", "strokeStrongA", 1)
 	local cardScale = make("UIScale", { Scale = 0.9, Parent = card })
 
-	local face = box(card, acc, { Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(38, 38) }, 0.16)
+	local face = box(card, acc, { Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(FACE, FACE) }, 0.16)
 	corner(face, 12)
-	local m = newMascot(face, 28, MOODS[kind])
-	center(m.Root)
+	local drawn = false
+	if image then
+		drawn = pcall(function()
+			local pic = make("Frame", { Name = "Picture", BackgroundTransparency = 1, Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 1, -6), Parent = face })
+			if type(image) == "string" then
+				make("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ScaleType = Enum.ScaleType.Fit, Image = image, Parent = pic })
+			elseif type(image) == "function" then
+				image(pic)
+			else
+				image.Size = UDim2.fromScale(1, 1)
+				image.Position = UDim2.new()
+				image.Parent = pic
+			end
+		end)
+	end
+	if not drawn then
+		local m = newMascot(face, 28, MOODS[kind])
+		center(m.Root)
+	end
 
 	label(card, {
 		Position = UDim2.fromOffset(bodyX, titleY),
@@ -1909,6 +1951,33 @@ local function trim(s)
 	return (string.match(s, "^%s*(.-)%s*$"))
 end
 
+-- string.upper only knows a to z. upperText also capitalizes accented Latin (Vietnamese,
+-- Indonesian, European languages) and Cyrillic, so translated labels in capitals don't come
+-- out half lowercase. Scripts without capitals (Chinese, Thai) pass through unchanged.
+local function upperText(s)
+	s = tostring(s or "")
+	if not s:find("[\128-\255]") then return string.upper(s) end
+	-- utf8.codes errors on bytes that aren't valid UTF-8; such text gets plain string.upper
+	-- instead of breaking the element that shows it
+	local ok, result = pcall(function()
+		local out = {}
+		for _, c in utf8.codes(s) do
+			if (c >= 0x61 and c <= 0x7A) or (c >= 0xE0 and c <= 0xFE and c ~= 0xF7) or (c >= 0x430 and c <= 0x44F) then
+				c = c - 0x20
+			elseif c >= 0x450 and c <= 0x45F then
+				c = c - 0x50
+			elseif c % 2 == 1 and ((c >= 0x100 and c <= 0x137) or (c >= 0x14A and c <= 0x177) or (c >= 0x1EA0 and c <= 0x1EF9)) then
+				c = c - 1
+			elseif c == 0x1A1 or c == 0x1B0 then -- ơ ư
+				c = c - 1
+			end
+			out[#out + 1] = utf8.char(c)
+		end
+		return table.concat(out)
+	end)
+	return ok and result or string.upper(s)
+end
+
 -- Runs the element's Callback and every OnChanged function with its value
 local function fire(obj)
 	safeCall(obj.Callback, obj.Value)
@@ -1943,7 +2012,7 @@ end
 
 -- Title pill (.el-badge). lock = true gives the warning-coloured lock badge.
 local function rowBadge(parent, text, lock, order)
-	text = string.upper(text)
+	text = upperText(text)
 	local tw0 = measure(text, F_BODY_X, 9.5).X
 	local w = tw0 + 14 + (lock and 13 or 0)
 	local b = box(parent, lock and "warn" or WHITE, { Size = UDim2.fromOffset(w, 15), LayoutOrder = order }, lock and 0.18 or nil)
@@ -2663,7 +2732,7 @@ local function containerAPI(owner, W, holder, tab, section)
 			label(tile, {
 				Position = UDim2.fromOffset(30, 10),
 				Size = UDim2.new(1, -42, 0, 14),
-				Text = string.upper(tostring(it.Title or "")),
+				Text = upperText(it.Title),
 				FontFace = F_BODY_X,
 				TextSize = 10.5,
 				TextColor3 = "faint",
@@ -5073,7 +5142,7 @@ function Mochi.CreateWindow(self, o)
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.new(0, 10, 1, -6),
 			Size = UDim2.new(1, -20, 0, 15),
-			Text = string.upper(text),
+			Text = upperText(text),
 			FontFace = F_BODY_X,
 			TextSize = 10.5,
 			TextColor3 = "faint",
