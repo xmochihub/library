@@ -1,24 +1,6 @@
---[[
-	Mochi UI for Roblox
-	Ported from the web preview in "MOCHI UI/UI" (mochi.js and mochi.css).
-
-	local Mochi = loadstring(game:HttpGet("<url>"))()
-	Mochi:Notify({ Title = "Hi", Content = "Mochi is loaded", Type = "Success" })
-
-	local Window = Mochi:CreateWindow({ Title = "Mochi Hub", SubTitle = "v1.0" })
-	local Main = Window:AddTab({ Title = "Main", Icon = "home" })
-	Main:AddToggle("AutoFarm", { Title = "Auto Farm", Icon = "zap" })
-
-	The mochi-ui skill and the docs folder have the whole API. fresh-starter-ui.lua is the
-	starter every hub is copied from.
-
-	Everything is drawn with Frames, UICorner, UIStroke, UIGradient and TweenService.
-]]
-
 local Mochi = {
 	Version = "1.2.1",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
-	-- Colours for the theme cards in Settings (same as ThemePreviews in mochi.js)
 	ThemePreviews = {
 		Mochi = { bg = "#15111e", panel = "#1a1525", el = "#251f34", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
 		Sakura = { bg = "#fff7fa", panel = "#ffeef5", el = "#ffffff", a1 = "#f0609f", a2 = "#f78fc0", text = "#3b2333" },
@@ -31,18 +13,13 @@ local Mochi = {
 	Options = {},
 	Windows = {},
 	Unloaded = false,
-	-- Multiplies every corner radius (1 = the original design). Pills and circles stay
-	-- round. Set it before CreateWindow: Mochi.Roundness = 0.8
 	Roundness = 0.55,
 }
-
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local GuiService = game:GetService("GuiService")
-
--- Executor functions. Any of them can be missing, so everything checks first.
 local function fnOrNil(f)
 	if typeof(f) == "function" then return f end
 	return nil
@@ -59,28 +36,16 @@ local X = {
 	identifyexecutor = fnOrNil(identifyexecutor) or fnOrNil(getexecutorname),
 	setclipboard = fnOrNil(setclipboard) or fnOrNil(toclipboard),
 }
-
 local function log(...)
 	print("[Mochi]", ...)
 end
-
--- Lets every method work with both Mochi:Method{...} and Mochi.Method{...}
 local function args(self, o, owner)
 	if o == nil and type(self) == "table" and self ~= owner then return self end
 	return o or {}
 end
-
--- User callbacks run in their own thread with no pcall around them. Some executors'
--- pcall can't yield, and this way an error prints with a stack trace.
 local function safeCall(f, ...)
 	if type(f) == "function" then task.spawn(f, ...) end
 end
-
-------------------------------------------------------------------------
--- Themes (same tokens as mochi.css)
--- Colours with an alpha are { r, g, b, alpha } and become T.name plus T.nameA.
-------------------------------------------------------------------------
-
 local THEMES = {
 	Mochi = {
 		bg = "#15111e", panel = "#1a1525", el = "#1f1a2c", elTop = "#251f34", elHover = "#2a2339", elActive = "#342b48",
@@ -137,28 +102,21 @@ local THEMES = {
 		light = true,
 	},
 }
-
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
-
 local function hex(s)
 	s = s:gsub("#", "")
 	return Color3.fromRGB(tonumber(s:sub(1, 2), 16), tonumber(s:sub(3, 4), 16), tonumber(s:sub(5, 6), 16))
 end
-
--- Same as CSS color-mix(in srgb, a p, b) for solid colours
 local function mix(a, p, b)
 	return b:Lerp(a, p)
 end
-
--- color-mix of two see-through colours. Returns the colour and its opacity.
 local function amix(c1, a1, p, c2, a2)
 	local a = a1 * p + a2 * (1 - p)
 	if a <= 0 then return c1, 0 end
 	local w1, w2 = a1 * p / a, a2 * (1 - p) / a
 	return Color3.new(c1.R * w1 + c2.R * w2, c1.G * w1 + c2.G * w2, c1.B * w1 + c2.B * w2), a
 end
-
 local function buildTheme(name)
 	local d = THEMES[name] or THEMES.Mochi
 	local T = { name = name, light = d.light == true }
@@ -170,10 +128,8 @@ local function buildTheme(name)
 			T[k .. "A"] = v[4]
 		end
 	end
-	-- The active tab chip: a deeper gradient on some themes so a white icon stays readable
 	T.chip1 = T.chip1 or T.acc1
 	T.chip2 = T.chip2 or T.acc2
-	-- Overlay behind dialogs. Sakura and Yuzu wash it with the accent instead of darkening.
 	if T.light then
 		T.overlay, T.overlayA = amix(T.acc1, 1, 0.14, WHITE, 0.55)
 	else
@@ -181,37 +137,21 @@ local function buildTheme(name)
 	end
 	return T
 end
-
-local CUR = buildTheme("Mochi") -- the theme in use
-
-------------------------------------------------------------------------
--- Live theme. Themed properties are "painted" with a token: a key of the theme
--- table ("acc1") or a function(T) that returns the value. SetTheme repaints them all.
--- Rule: any themed colour change (hover too) goes through paint, so the registry
--- always knows the current token.
-------------------------------------------------------------------------
-
--- Strong keys on purpose. With weak keys Roblox could collect the Lua handle of an
--- element that's still on screen, which dropped it from here, so it kept the old
--- theme's colours after SetTheme. Destroyed elements (no parent) get dropped instead,
--- by prunePainted and by SetTheme.
+local CUR = buildTheme("Mochi")
 local painted = {}
 local paintedCount = 0
-local fonted = {} -- text elements for SetFont (see Fonts below)
+local fonted = {}
 local function prunePainted()
 	for o in pairs(painted) do
 		if o.Parent == nil then painted[o] = nil end
 	end
 	paintedCount = 0
 	for _ in pairs(painted) do paintedCount = paintedCount + 1 end
-	-- Notifications and dropdown lists make labels all the time: drop the gone ones here
-	-- too, or they'd stay in fonted until the next SetFont
 	for o in pairs(fonted) do
 		if o.Parent == nil then fonted[o] = nil end
 	end
 end
 local themeListeners = {}
-
 local function resolve(v, T)
 	T = T or CUR
 	local kind = type(v)
@@ -224,27 +164,21 @@ local function resolve(v, T)
 	end
 	return v
 end
-
 local function isToken(v)
 	local kind = type(v)
 	return kind == "string" or kind == "function"
 end
-
--- 1 - alpha, as a token when alpha is one
 local function invA(a)
 	if a == nil then return 0 end
 	if type(a) == "number" then return 1 - a end
 	return function(T) return 1 - resolve(a, T) end
 end
-
 local OUT = Enum.EasingDirection.Out
 local INOUT = Enum.EasingDirection.InOut
-local QUART = Enum.EasingStyle.Quart -- close to the preview's --ease curve
-local BACK = Enum.EasingStyle.Back -- close to --spring and --soft
+local QUART = Enum.EasingStyle.Quart
+local BACK = Enum.EasingStyle.Back
 local SINE = Enum.EasingStyle.Sine
 local LINEAR = Enum.EasingStyle.Linear
-
--- Hover, press and fade tweens reuse a few TweenInfos, so each is built once
 local infoCache = {}
 local function tweenInfo(t, style, dir, delay)
 	local key = t .. "|" .. style.Value .. "|" .. dir.Value .. "|" .. delay
@@ -255,7 +189,6 @@ local function tweenInfo(t, style, dir, delay)
 	end
 	return info
 end
-
 local function tw(o, t, props, style, dir, delay)
 	if not t or t <= 0 then
 		for k, v in pairs(props) do o[k] = v end
@@ -265,7 +198,6 @@ local function tw(o, t, props, style, dir, delay)
 	tween:Play()
 	return tween
 end
-
 local function paint(o, prop, v, t, style)
 	local entry = painted[o]
 	if isToken(v) then
@@ -273,7 +205,6 @@ local function paint(o, prop, v, t, style)
 			entry = {}
 			painted[o] = entry
 			paintedCount = paintedCount + 1
-			-- Notifications, popups and dialogs come and go: tidy up now and then
 			if paintedCount % 4000 == 0 then task.defer(prunePainted) end
 		end
 		entry[prop] = v
@@ -288,9 +219,7 @@ local function paint(o, prop, v, t, style)
 	end
 	return o
 end
-
-local THEME_TWEEN = TweenInfo.new(0.35, SINE, OUT) -- html.is-theming: 0.35s colour transition
-
+local THEME_TWEEN = TweenInfo.new(0.35, SINE, OUT)
 function Mochi.SetTheme(self, name)
 	if name == nil and type(self) == "string" then name = self end
 	if not THEMES[name] then
@@ -311,26 +240,16 @@ function Mochi.SetTheme(self, name)
 				goal[prop] = v
 				n = n + 1
 			else
-				o[prop] = v -- gradients can't tween; CSS can't transition them either
+				o[prop] = v
 			end
 		end
 		if n > 0 then TweenService:Create(o, THEME_TWEEN, goal):Play() end
 	end
 	for _, f in ipairs(themeListeners) do safeCall(f, name) end
 end
-
-------------------------------------------------------------------------
--- Fonts. A font set is a heading font plus three body weights: s for descriptions,
--- b for labels, x for small caps and values. Sizes in the code are the design's CSS
--- ones; headK and bodyK scale them, because fonts render at different widths in
--- Roblox. They're set so a line of text is about as wide in every set, so layouts
--- still fit. headEnum and bodyEnum are the legacy fonts measure() sizes text with.
--- Mochi.SetFont switches sets live.
-------------------------------------------------------------------------
-
 local FW = Enum.FontWeight
 local FONT_SETS = {
-	Builder = { -- Builder Sans, Roblox's own UI font
+	Builder = {
 		head = { "BuilderSans", FW.Bold }, s = { "BuilderSans", FW.Regular }, b = { "BuilderSans", FW.Medium }, x = { "BuilderSans", FW.Bold },
 		headK = 1.13, bodyK = 1.2, headEnum = "BuilderSansBold", bodyEnum = "BuilderSansMedium",
 	},
@@ -338,7 +257,7 @@ local FONT_SETS = {
 		head = { "GothamSSm", FW.Bold }, s = { "GothamSSm", FW.Regular }, b = { "GothamSSm", FW.Medium }, x = { "GothamSSm", FW.Bold },
 		headK = 0.98, bodyK = 1.05, headEnum = "GothamBold", bodyEnum = "GothamMedium",
 	},
-	Mochi = { -- Montserrat, the default
+	Mochi = {
 		head = { "Montserrat", FW.Bold }, s = { "Montserrat", FW.Medium }, b = { "Montserrat", FW.SemiBold }, x = { "Montserrat", FW.Bold },
 		headK = 0.98, bodyK = 1.05, headEnum = "GothamBold", bodyEnum = "GothamMedium",
 	},
@@ -350,13 +269,12 @@ local FONT_SETS = {
 		head = { "Roboto", FW.Bold }, s = { "Roboto", FW.Regular }, b = { "Roboto", FW.Medium }, x = { "Roboto", FW.Bold },
 		headK = 1.09, bodyK = 1.16, headEnum = "Roboto", bodyEnum = "Roboto",
 	},
-	Classic = { -- the original: Fredoka One headings, Nunito body
+	Classic = {
 		head = { "FredokaOne", FW.Regular }, s = { "Nunito", FW.SemiBold }, b = { "Nunito", FW.Bold }, x = { "Nunito", FW.ExtraBold },
 		headK = 1.06, bodyK = 1.3, headEnum = "FredokaOne", bodyEnum = "Nunito",
 	},
 }
 Mochi.Fonts = { "Mochi", "Builder", "Gotham", "Ubuntu", "Roboto", "Classic" }
-
 local FONT, F_HEAD, F_BODY_S, F_BODY, F_BODY_X, HEAD_K, BODY_K
 local function fontOf(spec)
 	return Font.new("rbxasset://fonts/families/" .. spec[1] .. ".json", spec[2])
@@ -369,10 +287,6 @@ local function useFont(name)
 	HEAD_K, BODY_K = set.headK, set.bodyK
 end
 useFont("Mochi")
-
--- Every text element and its role ("head", "s", "b" or "x") and design size, so
--- SetFont can restyle it. Strong keys for the same reason as painted (below);
--- destroyed ones are dropped when the font changes and by prunePainted.
 local function fontRole(f)
 	if f == F_HEAD then return "head" end
 	if f == F_BODY_S then return "s" end
@@ -386,23 +300,15 @@ local function roleFont(r)
 	if r == "x" then return F_BODY_X end
 	return F_BODY
 end
-
-------------------------------------------------------------------------
--- Small helpers
-------------------------------------------------------------------------
-
 local C = Vector2.new(0.5, 0.5)
 local FULL = UDim.new(1, 0)
 local LEFT = Enum.TextXAlignment.Left
 local TOP = Enum.TextYAlignment.Top
-
--- Connections that get dropped when the GUI goes away
 local conns = {}
 local function track(c)
 	conns[#conns + 1] = c
 	return c
 end
-
 local function make(class, props)
 	local o = Instance.new(class)
 	if o:IsA("GuiObject") then o.BorderSizePixel = 0 end
@@ -417,15 +323,12 @@ local function make(class, props)
 	if parent then o.Parent = parent end
 	return o
 end
-
 local function frame(parent, props)
 	props = props or {}
 	if props.BackgroundTransparency == nil then props.BackgroundTransparency = 1 end
 	props.Parent = parent
 	return make("Frame", props)
 end
-
--- A filled frame. color and alpha can be tokens.
 local function box(parent, color, props, alpha)
 	props = props or {}
 	props.BackgroundTransparency = 0
@@ -434,14 +337,10 @@ local function box(parent, color, props, alpha)
 	if alpha ~= nil then paint(f, "BackgroundTransparency", invA(alpha)) end
 	return f
 end
-
--- A design (CSS) size in the current font set's pixels
 local function textSize(font, size)
 	if font == F_HEAD then return size * HEAD_K end
 	return size * BODY_K
 end
-
--- TextColor3 can be a token (default "text")
 local function label(parent, props)
 	local color = props.TextColor3 or "text"
 	props.TextColor3 = nil
@@ -454,7 +353,6 @@ local function label(parent, props)
 	paint(o, "TextColor3", color)
 	return o
 end
-
 local function button(parent, props)
 	if props.BackgroundTransparency == nil then props.BackgroundTransparency = 1 end
 	props.Text = props.Text or ""
@@ -463,10 +361,6 @@ local function button(parent, props)
 	props.Parent = parent
 	return make("TextButton", props)
 end
-
--- A number radius is scaled by Mochi.Roundness, unless it makes a pill: a radius of at
--- least half the frame's fixed height or width stays as it is. UDim radii (FULL,
--- UDim.new(0.5, 0), icon and mascot shapes) are never scaled.
 local function corner(o, r)
 	local u = r
 	if typeof(r) ~= "UDim" then
@@ -482,8 +376,6 @@ local function corner(o, r)
 	end
 	return make("UICorner", { CornerRadius = u, Parent = o })
 end
-
--- color and alpha can be tokens: stroke(f, "strokeStrong", "strokeStrongA")
 local function stroke(o, color, alpha, thickness)
 	local s = make("UIStroke", {
 		Thickness = thickness or 1,
@@ -495,16 +387,11 @@ local function stroke(o, color, alpha, thickness)
 	paint(s, "Transparency", invA(alpha or 1))
 	return s
 end
-
--- linear-gradient(135deg, a, b) is Rotation 45 here. a and b can be tokens.
 local function gradient(o, a, b, rot)
 	local g = make("UIGradient", { Rotation = rot or 45, Parent = o })
 	paint(g, "Color", function(T) return ColorSequence.new(resolve(a, T), resolve(b, T)) end)
 	return g
 end
-
--- Runs fn(eased 0..1) every frame for dur seconds. Only for short one-off fades of
--- small things: per-frame property changes lag on slow devices.
 local function anim(dur, fn, style, dir, delay)
 	local h = { stopped = false }
 	task.spawn(function()
@@ -520,9 +407,6 @@ local function anim(dur, fn, style, dir, delay)
 	end)
 	return h
 end
-
--- Keyframes: a list of { time, props, style, dir } played one after another.
--- A new sequence with the same key on the same object cancels the old one.
 local seqTokens = setmetatable({}, { __mode = "k" })
 local function seq(o, steps, key)
 	key = key or "main"
@@ -542,8 +426,6 @@ local function seq(o, steps, key)
 		if slot[key] == token then slot[key] = nil end
 	end)
 end
-
--- Fading a group: remember every transparency under root, then scale them by alpha
 local function capture(root, includeRoot)
 	local list = {}
 	local function add(o)
@@ -562,17 +444,11 @@ local function capture(root, includeRoot)
 	for _, d in ipairs(root:GetDescendants()) do add(d) end
 	return list
 end
-
 local function applyAlpha(list, a)
 	for _, e in ipairs(list) do
 		if e[3] < 1 then e[1][e[2]] = 1 - (1 - e[3]) * a end
 	end
 end
-
--- Tweens a captured group to alpha a over t seconds. The engine runs one tween per
--- object, so nothing runs in Lua each frame. Icons and mascots are dozens of frames
--- each, and setting all of them from Lua every frame is what made fades stutter.
--- A newer fade on the same group cancels the older one.
 local function fadeTo(list, a, t, style, delay)
 	local goals = {}
 	for _, e in ipairs(list) do
@@ -589,15 +465,11 @@ local function fadeTo(list, a, t, style, delay)
 		if o.Parent then tw(o, t, g, style or QUART, OUT, delay) end
 	end
 end
-
--- A tween that plays back and forth forever (ease-in-out), run by the engine
 local function loopTween(o, half, props)
 	local t = TweenService:Create(o, TweenInfo.new(half, SINE, INOUT, -1, true), props)
 	t:Play()
 	return t
 end
-
--- Per-ring opacities so a stack of growing circles fades linearly from maxA to 0
 local function radialAlphas(n, maxA)
 	local O = {}
 	for j = 1, n do O[j] = maxA * (1 - (j - 0.5) / n) end
@@ -606,20 +478,11 @@ local function radialAlphas(n, maxA)
 	for j = 1, n do a[j] = 1 - (1 - O[j]) / (1 - O[j + 1]) end
 	return a
 end
-
--- The design's soft shadow (CSS box-shadow) as stacked rounded frames. Put it in the
--- holder before the card so it draws underneath. color is a token (default the
--- theme's shadow colour, whose own alpha is multiplied in).
--- grow and layers give the spread (grow * layers / 2 px each side) and alpha the
--- strength per layer, as before. The frames are 3px steps whose alphas make a linear
--- fade from the card edge out, so it reads as one soft shadow instead of a few
--- darker rings.
 local function softShadow(parent, radius, grow, offY, alpha, layers, color)
 	layers = layers or 4
 	local spread = grow * layers / 2
 	local n = math.max(4, math.ceil(spread / 3))
 	local step = spread * 2 / n
-	-- the old shadow's darkest point, now right at the card edge
 	local maxA = 1 - (1 - alpha) ^ layers
 	local alphas = radialAlphas(n, maxA)
 	local list = {}
@@ -640,23 +503,17 @@ local function softShadow(parent, radius, grow, offY, alpha, layers, color)
 	end
 	return list
 end
-
--- Text size in pixels. Uses the sync GetTextSize with the matching legacy font, so
--- building never yields. Nunito's legacy enum is the regular weight, so bold text is
--- measured a bit wider (and wrapped a bit narrower) to stay safe.
 local function legacyFont(name, fallback)
 	local ok, v = pcall(function() return Enum.Font[name] end)
 	if ok and v then return v end
 	return fallback
 end
-
 local measureCache, measureCount = {}, 0
 local function measure(text, font, size, width)
 	width = width or 10000
 	local key = text .. "|" .. font.Family .. "|" .. tostring(font.Weight) .. "|" .. size .. "|" .. width
 	local hit = measureCache[key]
 	if hit then return hit end
-	-- Notification texts change all the time (counts, names): start over now and then
 	measureCount = measureCount + 1
 	if measureCount > 3000 then
 		measureCache, measureCount = {}, 1
@@ -672,7 +529,7 @@ local function measure(text, font, size, width)
 	elseif font.Weight == Enum.FontWeight.SemiBold then
 		k = 1.02
 	end
-	local real = textSize(font, size) -- the size the label really uses
+	local real = textSize(font, size)
 	local ok, v = pcall(function()
 		return TextService:GetTextSize(text, math.ceil(real), enum, Vector2.new(width / k, 10000))
 	end)
@@ -681,10 +538,6 @@ local function measure(text, font, size, width)
 	measureCache[key] = v
 	return v
 end
-
--- Mochi:SetFont("Builder") switches every text element to another font set live
--- (Mochi.Fonts lists them). Sizes set from measure() when an element was built keep
--- the old font's widths until the hub is run again; the windows save the choice.
 local fontListeners = {}
 function Mochi.SetFont(self, name)
 	if name == nil and type(self) == "string" then name = self end
@@ -703,19 +556,12 @@ function Mochi.SetFont(self, name)
 	end
 	for _, f in ipairs(fontListeners) do pcall(f, name) end
 end
-
--- Number of lines and a height for wrapped text. lh is the TextLabel.LineHeight used.
 local function textBlock(text, font, size, width, lh)
 	local single = measure("Ag", font, size).Y
 	local b = measure(text, font, size, width)
 	local lines = math.max(1, math.floor(b.Y / single + 0.5))
 	return lines, math.ceil(lines * single * (lh or 1)) + 2, b.X
 end
-
-------------------------------------------------------------------------
--- Files
-------------------------------------------------------------------------
-
 local function fileRead(path)
 	if not (X.isfile and X.readfile) then return nil end
 	local ok, res = pcall(function()
@@ -725,11 +571,9 @@ local function fileRead(path)
 	if ok and type(res) == "string" then return res end
 	return nil
 end
-
 local function fileWrite(path, data)
 	if not X.writefile then return false end
 	return (pcall(function()
-		-- Make every missing folder on the way ("A/B/c.json" makes A, then A/B)
 		local dir = path:match("^(.*)/[^/]+$")
 		if dir and X.makefolder then
 			local at = ""
@@ -741,7 +585,6 @@ local function fileWrite(path, data)
 		X.writefile(path, data)
 	end))
 end
-
 local function fileDelete(path)
 	pcall(function()
 		if X.isfile and X.isfile(path) then
@@ -749,26 +592,10 @@ local function fileDelete(path)
 		end
 	end)
 end
-
 local function clip(text)
 	if not X.setclipboard then return false end
 	return (pcall(X.setclipboard, text))
 end
-
-------------------------------------------------------------------------
--- Shapes. Icons and the mascot are drawn from Frames.
--- Coordinates are in "units" (24 for icons, 64x58 for the mascot) and turn into
--- Scale positions, so a shape follows its holder's size.
---   line  x1 y1 x2 y2 width     rounded line (stroke segment)
---   edge  x1 y1 x2 y2           1px line that softens the steps of a fill
---   dot   cx cy rx ry           filled oval
---   ring  cx cy r width         circle outline
---   rect  x y w h radius rot    filled rounded rect ("full" radius = pill)
---   box   x y w h radius width  rounded rect outline
---   span  x y w h               plain filled strip (fills are built from these)
--- color and alpha can be theme tokens.
-------------------------------------------------------------------------
-
 local function draw(holder, bx, px, shapes, color, alpha)
 	alpha = alpha or 1
 	local ox, oy, W, H = bx[1], bx[2], bx[3], bx[4]
@@ -844,14 +671,6 @@ local function draw(holder, bx, px, shapes, color, alpha)
 	end
 	return parts
 end
-
-------------------------------------------------------------------------
--- Icons: the preview's Lucide SVG markup, turned into shapes when first used.
--- Stroked paths become short rounded segments. Filled paths become horizontal strips
--- with a 1px edge line, since Frames can't draw a filled polygon.
-------------------------------------------------------------------------
-
--- $F is the preview's F constant: fill="currentColor" stroke="none"
 local ICONS = {
 	home = [[<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>]],
 	user = [[<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>]],
@@ -905,8 +724,6 @@ local ICONS = {
 	bell = [[<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>]],
 	type = [[<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>]],
 }
-
--- Filled versions for active states. Icons without one fall back to the outline.
 local ICONS_FILL = {
 	home = [[<path $F d="M11.4 2.47a1 1 0 0 1 1.2 0l8.6 6.7A2 2 0 0 1 22 10.75V20a2 2 0 0 1-2 2h-5v-7a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v7H4a2 2 0 0 1-2-2v-9.25a2 2 0 0 1 .77-1.58z"/>]],
 	user = [[<circle $F cx="12" cy="7" r="4.6"/><path $F d="M4 21.5a1 1 0 0 1-1-1V19a5.5 5.5 0 0 1 5.5-5.5h7A5.5 5.5 0 0 1 21 19v1.5a1 1 0 0 1-1 1z"/>]],
@@ -929,12 +746,10 @@ local ICONS_FILL = {
 	gift = [[<rect fill="currentColor" x="3" y="8" width="18" height="4" rx="1"/><path fill="currentColor" d="M5 12h14v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>]],
 	["check-circle"] = [[<path $F fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.7 7.7a1 1 0 0 0-1.4-1.4L11 12.6l-1.3-1.3a1 1 0 0 0-1.4 1.4l2 2a1 1 0 0 0 1.4 0z"/>]],
 }
-
 local function dist(x1, y1, x2, y2)
 	local dx, dy = x2 - x1, y2 - y1
 	return math.sqrt(dx * dx + dy * dy)
 end
-
 local function cubicTo(add, x0, y0, x1, y1, x2, y2, x3, y3)
 	local len = dist(x0, y0, x1, y1) + dist(x1, y1, x2, y2) + dist(x2, y2, x3, y3)
 	local n = math.max(2, math.min(12, math.ceil(len / 1.6)))
@@ -945,7 +760,6 @@ local function cubicTo(add, x0, y0, x1, y1, x2, y2, x3, y3)
 			u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3)
 	end
 end
-
 local function quadTo(add, x0, y0, x1, y1, x2, y2)
 	local len = dist(x0, y0, x1, y1) + dist(x1, y1, x2, y2)
 	local n = math.max(2, math.min(10, math.ceil(len / 1.6)))
@@ -955,8 +769,6 @@ local function quadTo(add, x0, y0, x1, y1, x2, y2)
 		add(u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2)
 	end
 end
-
--- SVG elliptical arc (endpoint form) as points, using the spec's centre conversion
 local function arcTo(add, x1, y1, rx, ry, phi, large, sweep, x2, y2)
 	if (x1 == x2 and y1 == y2) then return end
 	rx, ry = math.abs(rx), math.abs(ry)
@@ -997,11 +809,8 @@ local function arcTo(add, x1, y1, rx, ry, phi, large, sweep, x2, y2)
 		local ex, ey = rx * math.cos(t), ry * math.sin(t)
 		add(cx + cp * ex - sp * ey, cy + sp * ex + cp * ey)
 	end
-	-- land exactly on the end point
 	add(x2, y2)
 end
-
--- Path "d" string to a list of subpaths { pts = { {x, y}, ... }, closed = bool }
 local function parsePath(d)
 	local i, n = 1, #d
 	local subs, cur = {}, nil
@@ -1047,7 +856,7 @@ local function parsePath(d)
 		end
 		local up = cmd:upper()
 		local ox, oy = 0, 0
-		if cmd ~= up then ox, oy = x, y end -- lower case = relative
+		if cmd ~= up then ox, oy = x, y end
 		if up == "M" then
 			local nx = num() + ox
 			local ny = num() + oy
@@ -1055,7 +864,6 @@ local function parsePath(d)
 			cur = { pts = { { x, y } } }
 			subs[#subs + 1] = cur
 			sx, sy = x, y
-			-- more pairs after a moveto are linetos
 			if cmd == "m" then cmd = "l" else cmd = "L" end
 		elseif up == "Z" then
 			if cur then cur.closed = true end
@@ -1124,9 +932,6 @@ local function parsePath(d)
 	end
 	return subs
 end
-
--- Scanline fill: horizontal strips between edge crossings, merged downwards while
--- they line up. evenodd follows fill-rule, otherwise nonzero.
 local FILL_ROW = 0.6
 local function fillShapes(subs, evenodd)
 	local edges, minY, maxY = {}, math.huge, -math.huge
@@ -1199,8 +1004,6 @@ local function fillShapes(subs, evenodd)
 	for _, q in ipairs(strips) do out[#out + 1] = { "span", q.x0, q.y, q.x1 - q.x0, q.h + 0.08 } end
 	return out
 end
-
--- SVG markup to shapes. sw is the stroke width (the preview uses 2.1).
 local function svgShapes(src, sw)
 	src = src:gsub("%$F", 'fill="currentColor" stroke="none"')
 	local out = {}
@@ -1251,7 +1054,6 @@ local function svgShapes(src, sw)
 	end
 	return out
 end
-
 local iconCache = {}
 local function iconShapes(name, filled, sw)
 	sw = sw or 2.1
@@ -1269,9 +1071,6 @@ local function iconShapes(name, filled, sw)
 	iconCache[key] = shapes
 	return shapes
 end
-
--- Icon(parent, name, size, color, opts) -> { Frame, SetColor(c, t), SetAlpha(a, t) }
--- opts: Fill = true for the filled twin, Stroke = width (default 2.1), Alpha
 local function Icon(parent, name, size, color, opts)
 	opts = opts or {}
 	local f = frame(parent, { Size = UDim2.fromOffset(size, size) })
@@ -1285,40 +1084,27 @@ local function Icon(parent, name, size, color, opts)
 	end
 	return I
 end
-
 local function center(o, x, y)
 	o.AnchorPoint = C
 	o.Position = UDim2.new(x or 0.5, 0, y or 0.5, 0)
 	return o
 end
-
-------------------------------------------------------------------------
--- The mascot (same shapes as the preview's SVG, viewBox 64x58).
-------------------------------------------------------------------------
-
 local BOX = { 0, 0, 64, 58 }
 local EYE = hex("#2b1b2b")
 local MOUTH_FILL = hex("#7a2b4a")
 local BLUSH = hex("#ff8fbf")
 local DROP = hex("#8fd0ff")
-
 local function isAlive(o)
 	return o.Parent ~= nil and o:FindFirstAncestorWhichIsA("LayerCollector") ~= nil
 end
-
 local function newMascot(parent, w, mood)
 	local h = math.floor(w * 58 / 64 + 0.5)
 	local px = w / 64
 	local M = { looking = false, talking = false, mood = nil }
 	local root = frame(parent, { Size = UDim2.fromOffset(w, h) })
-	-- Body is anchored at the bottom so squash and stretch keep the feet planted
 	local body = frame(root, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromScale(1, 1) })
 	M.Root, M.Body = root, body
-
 	draw(body, BOX, px, { { "line", 32.5, 11, 39.5, 4.5, 5.5 } }, "leaf")
-	-- A tall rounded base (52x37 pill) with one circle on top for the dome. Outline
-	-- first (a little bigger), then the fill on top, so the shapes read as one.
-	-- Light themes outline in the accent at 40%, dark ones in black at 12%.
 	local function bodyShapes(e)
 		return {
 			{ "rect", 6 - e, 18 - e, 52 + e * 2, 37 + e * 2, "full" },
@@ -1331,7 +1117,6 @@ local function newMascot(parent, w, mood)
 		function(T) return T.light and 0.4 or 0.12 end)
 	draw(body, BOX, px, bodyShapes(0), "knob")
 	draw(body, BOX, px, { { "dot", 16.5, 41.5, 4.2, 2.4 }, { "dot", 47.5, 41.5, 4.2, 2.4 } }, BLUSH, 0.75)
-
 	local face
 	local function mouthBox(b)
 		local f = frame(face, {
@@ -1369,7 +1154,6 @@ local function newMascot(parent, w, mood)
 				{ "line", 41, 33.6, 44.5, 36, 2 },
 			}, EYE)
 			local b = { 27, 39, 10, 5 }
-			-- D-shaped open smile: a pill plus a square-cornered top half
 			draw(mouthBox(b), b, px, { { "rect", 28.3, 39.8, 7.4, 3.6, "full" }, { "rect", 28.3, 39.8, 7.4, 1.8, 0.4 } }, MOUTH_FILL)
 		elseif m == "worried" then
 			draw(face, BOX, px, {
@@ -1385,7 +1169,7 @@ local function newMascot(parent, w, mood)
 			draw(face, BOX, px, { { "line", 20, 36, 26, 36, 2 }, { "line", 38, 36, 44, 36, 2 } }, EYE)
 			local b = { 29, 39.5, 6, 5 }
 			draw(mouthBox(b), b, px, { { "dot", 32, 42, 1.5, 1.2 } }, EYE)
-		else -- sad
+		else
 			draw(face, BOX, px, { { "dot", 23, 36, 2.4, 2.8 }, { "dot", 41, 36, 2.4, 2.8 } }, EYE)
 			local b = { 27, 41, 10, 4.5 }
 			draw(mouthBox(b), b, px, {
@@ -1396,8 +1180,6 @@ local function newMascot(parent, w, mood)
 			draw(face, BOX, px, { { "dot", 21, 44.4, 1.4, 1.4 }, { "rect", 20, 40.6, 2, 2, 0.3, 45 } }, DROP)
 		end
 	end
-
-	-- mascotPop: squash, stretch, settle
 	function M.Pop()
 		seq(body, {
 			{ 0.15, { Size = UDim2.fromScale(1.2, 0.82), Position = UDim2.fromScale(0.5, 1) } },
@@ -1405,7 +1187,6 @@ local function newMascot(parent, w, mood)
 			{ 0.2, { Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0.5, 1) } },
 		}, "pop")
 	end
-	-- Mouth moves while talking: an engine tween back and forth every 0.16s
 	local talkTween
 	local function startTalk()
 		if talkTween then talkTween:Cancel() end
@@ -1436,8 +1217,6 @@ local function newMascot(parent, w, mood)
 		if not on and M.mouth then M.mouth.Size = M.mouthSize end
 	end
 	M.SetMood(mood or "normal", true)
-
-	-- Blink every 4.6s (normal face only). A timer plus two short tweens, nothing per frame.
 	task.spawn(function()
 		while true do
 			task.wait(4.3)
@@ -1454,8 +1233,6 @@ local function newMascot(parent, w, mood)
 	end)
 	return M
 end
-
--- The "drop" keyframes: falls in, squashes, bounces, settles
 local function dropIn(M, delay)
 	local list = capture(M.Root)
 	applyAlpha(list, 0)
@@ -1472,8 +1249,6 @@ local function dropIn(M, delay)
 		}, "pop")
 	end)
 end
-
--- shadowIn keyframes: the UIScale pops 0.3 > 1.2 > 1 while the shadow fades in
 local function shadowIn(scale, shadow, delay)
 	local baseT = shadow.BackgroundTransparency
 	scale.Scale = 0.3
@@ -1483,11 +1258,6 @@ local function shadowIn(scale, shadow, delay)
 		seq(scale, { { 0.45, { Scale = 1.2 }, QUART, OUT }, { 0.55, { Scale = 1 }, QUART, OUT } }, "pop")
 	end)
 end
-
-------------------------------------------------------------------------
--- The ScreenGui and screen scale
-------------------------------------------------------------------------
-
 local function guiParent()
 	if X.gethui then
 		local ok, h = pcall(X.gethui)
@@ -1505,13 +1275,8 @@ local function guiParent()
 	local lp = Players.LocalPlayer
 	return lp and lp:WaitForChild("PlayerGui")
 end
-
 local Gui = nil
-local scales = {} -- { UIScale, fit(viewSize) -> number or nil }
-
--- Sizes in this file are the design's, made at 1080p. On any screen:
---   * taller than 1080: scale up with the height, so it keeps the same proportions
---   * smaller (phones, emulators): shrink only as much as needed to fit
+local scales = {}
 local function scaleFor(fit)
 	if not Gui then return 1 end
 	local vs = Gui.AbsoluteSize
@@ -1523,36 +1288,27 @@ local function scaleFor(fit)
 	end
 	return math.clamp(s, 0.3, 3)
 end
-
 local function updateScales()
 	for _, e in ipairs(scales) do
 		if e[1].Parent then e[1].Scale = scaleFor(e[2]) end
 	end
 end
-
--- Gives o a UIScale that follows the screen. fit(viewSize) returns the biggest scale
--- that still fits on screen, for example function(vs) return (vs.X - 32) / 320 end.
 local function addScale(o, fit)
 	local u = make("UIScale", { Parent = o })
 	scales[#scales + 1] = { u, fit }
 	u.Scale = scaleFor(fit)
 	return u
 end
-
 local function cleanup()
 	Mochi.Unloaded = true
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 	conns = {}
-	-- The windows are gone with the GUI: mark them destroyed and run their OnUnload
 	local wins = Mochi.Windows
 	for i = #wins, 1, -1 do
 		local w = table.remove(wins, i)
 		if w._unloaded then w._unloaded() end
 	end
 end
-
--- The one ScreenGui every Mochi window and notification lives in.
--- Running the script again replaces the old one.
 local function getGui()
 	if Gui and Gui.Parent then return Gui end
 	local parent = guiParent()
@@ -1569,24 +1325,17 @@ local function getGui()
 	})
 	Gui.Parent = parent
 	track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScales))
-	-- If a newer copy (or anything else) removes the GUI, stop everything this copy runs
 	local g = Gui
 	track(g.AncestryChanged:Connect(function()
 		if not g.Parent then cleanup() end
 	end))
 	return Gui
 end
-
-------------------------------------------------------------------------
--- Notifications (mochi.js Mochi.Notify, mochi.css .mn)
-------------------------------------------------------------------------
-
 local MOODS = { info = "normal", success = "happy", warning = "worried", error = "sad" }
 local TYPE_COLOR = { info = "acc1", success = "ok", warning = "warn", error = "bad" }
-local NW = 320 -- .mn-stack width
+local NW = 320
 local NOTIF_MAX = 4
 local notifStack, notifs = nil, {}
-
 local function notifLayer()
 	local gui = getGui()
 	if notifStack and notifStack.Parent == gui then return notifStack end
@@ -1601,7 +1350,6 @@ local function notifLayer()
 	notifs = {}
 	return notifStack
 end
-
 local function layoutNotifs()
 	local y = 0
 	for i = #notifs, 1, -1 do
@@ -1611,13 +1359,6 @@ local function layoutNotifs()
 		y = y + n.h + 8
 	end
 end
-
--- Mochi:Notify({ Title, Content, SubContent, Duration = 5, Type = "Info", Image })
--- Type is Info, Success, Warning or Error and picks the colour and the mochi's mood.
--- Image replaces the mochi with a picture: an image id ("rbxassetid://..."), a GuiObject
--- (parented into the square and sized to fill it), or a function(square) that draws into
--- the square itself. With an image the square is 46 px instead of 38.
--- Duration 0 keeps it up until closed. Returns { Close = function }.
 function Mochi.Notify(self, o)
 	o = args(self, o, Mochi)
 	local title = tostring(o.Title or "Mochi Hub")
@@ -1631,8 +1372,6 @@ function Mochi.Notify(self, o)
 	local image = o.Image
 	if not (type(image) == "string" or type(image) == "function" or (typeof(image) == "Instance" and image:IsA("GuiObject"))) then image = nil end
 	local FACE = image and 46 or 38
-
-	-- Layout: padding 12 10 15 12, face 38 (46 with an image), gap 10, body, gap 10, close 24
 	local bodyX = 12 + FACE + 10
 	local bodyW = NW - bodyX - 10 - 24 - 10
 	local _, titleH = textBlock(title, F_HEAD, 14.5, bodyW, 1)
@@ -1651,7 +1390,6 @@ function Mochi.Notify(self, o)
 		y = subY + subH
 	end
 	local H = math.max(y, 12 + FACE) + 15
-
 	local n = { h = H, y = 0 }
 	local holder = frame(stack, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, NW * 1.1, 1, 0), Size = UDim2.fromOffset(NW, H) })
 	n.holder = holder
@@ -1661,7 +1399,6 @@ function Mochi.Notify(self, o)
 	corner(card, 17)
 	stroke(card, "strokeStrong", "strokeStrongA", 1)
 	local cardScale = make("UIScale", { Scale = 0.9, Parent = card })
-
 	local face = box(card, acc, { Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(FACE, FACE) }, 0.16)
 	corner(face, 12)
 	local drawn = false
@@ -1683,7 +1420,6 @@ function Mochi.Notify(self, o)
 		local m = newMascot(face, 28, MOODS[kind])
 		center(m.Root)
 	end
-
 	label(card, {
 		Position = UDim2.fromOffset(bodyX, titleY),
 		Size = UDim2.fromOffset(bodyW, titleH),
@@ -1720,8 +1456,6 @@ function Mochi.Notify(self, o)
 			LineHeight = 1.15,
 		})
 	end
-
-	-- Close button: faint X, el-hover background on hover
 	local xb = button(card, { Position = UDim2.fromOffset(NW - 10 - 24, 12), Size = UDim2.fromOffset(24, 24) })
 	paint(xb, "BackgroundColor3", "elHover")
 	corner(xb, 8)
@@ -1735,9 +1469,6 @@ function Mochi.Notify(self, o)
 		xb.BackgroundTransparency = 1
 		xi.SetColor("faint", 0.15)
 	end)
-
-	-- Timer bar along the bottom. Inset from the rounded corners because Frames can't
-	-- clip to them (at 1px up, the 17px corner leaves about 9px each side).
 	local barN, barTween = nil, nil
 	if dur > 0 then
 		local track_ = box(card, acc, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 9, 1, -1), Size = UDim2.new(1, -18, 0, 3) }, 0.15)
@@ -1746,7 +1477,6 @@ function Mochi.Notify(self, o)
 		corner(barN, 2)
 		barTween = TweenService:Create(barN, TweenInfo.new(dur, LINEAR), { Size = UDim2.fromScale(0, 1) })
 	end
-
 	local closed, paused, token = false, false, 0
 	local remaining, startedAt = dur, 0
 	local close
@@ -1779,8 +1509,6 @@ function Mochi.Notify(self, o)
 	end
 	n.close = close
 	xb.Activated:Connect(close)
-
-	-- Hovering pauses the timer (.mn.is-paused)
 	card.MouseEnter:Connect(function()
 		if dur <= 0 or closed or paused then return end
 		paused = true
@@ -1793,8 +1521,6 @@ function Mochi.Notify(self, o)
 		paused = false
 		run()
 	end)
-
-	-- Enter: slides in from the right with a little overshoot and fades in
 	local list = capture(holder)
 	applyAlpha(list, 0)
 	notifs[#notifs + 1] = n
@@ -1806,23 +1532,13 @@ function Mochi.Notify(self, o)
 	run()
 	return { Close = close }
 end
-
-------------------------------------------------------------------------
--- Input helpers
-------------------------------------------------------------------------
-
 local UserInputService = game:GetService("UserInputService")
 local MB1 = Enum.UserInputType.MouseButton1
 local TOUCH = Enum.UserInputType.Touch
 local MOVE = Enum.UserInputType.MouseMovement
-
 local function v2(p)
 	return Vector2.new(p.X, p.Y)
 end
-
--- Drag on a handle, with the mouse or a finger. onStart(input) can return false to
--- ignore a press. onMove(delta) gets the movement since the press, onEnd(delta) runs
--- on release.
 local function dragger(handle, onStart, onMove, onEnd)
 	return handle.InputBegan:Connect(function(input)
 		local t = input.UserInputType
@@ -1846,13 +1562,6 @@ local function dragger(handle, onStart, onMove, onEnd)
 		end)
 	end)
 end
-
--- Where a press is, in the same coordinates as AbsolutePosition. The mouse location
--- is in screen pixels; a touch position leaves out the top bar inset. Screen pixels
--- become AbsolutePosition by adding the ScreenGui's own AbsolutePosition: (0, 0) when
--- it covers the top bar, but on some executors (Trigon on MuMu) it's (0, -58), and
--- assuming 0 there put every tap 58px too low, so dropdown items near the bottom of
--- the list closed the list instead of being picked.
 local function pointerPos(input)
 	local screen
 	if input.UserInputType == TOUCH then
@@ -1863,18 +1572,14 @@ local function pointerPos(input)
 	local origin = Gui and Gui.AbsolutePosition or Vector2.zero
 	return screen + origin
 end
-
 local function isOver(o, p)
 	local ap, as = o.AbsolutePosition, o.AbsoluteSize
 	return p.X >= ap.X and p.Y >= ap.Y and p.X <= ap.X + as.X and p.Y <= ap.Y + as.Y
 end
-
 local function onHover(o, enter, leave)
 	o.MouseEnter:Connect(enter)
 	o.MouseLeave:Connect(leave)
 end
-
--- Shrinks target a little while btn is held (CSS :active scale)
 local function pressScale(btn, target, down)
 	local sc = make("UIScale", { Parent = target or btn })
 	local function up()
@@ -1887,10 +1592,6 @@ local function pressScale(btn, target, down)
 	btn.MouseLeave:Connect(up)
 	return sc
 end
-
--- Square icon button (.mw-icon-btn, .mw-ctrls button): sub-coloured icon, el-hover
--- background and text-coloured icon on hover, 0.92 while pressed.
--- hover = { bg = token, a = alpha, fg = token } changes the hover look.
 local function iconButton(parent, name, size, iconSize, radius, hover)
 	hover = hover or {}
 	local b = button(parent, { Size = UDim2.fromOffset(size, size) })
@@ -1908,13 +1609,9 @@ local function iconButton(parent, name, size, iconSize, radius, hover)
 	pressScale(b, b, 0.92)
 	return b, ic
 end
-
--- Text for RichText labels
 local function esc(s)
 	return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
 end
-
--- rise keyframes: fade in and slide up dist px (default 8)
 local function rise(o, delay, dist)
 	local base = o.Position
 	local list = capture(o)
@@ -1925,40 +1622,22 @@ local function rise(o, delay, dist)
 		fadeTo(list, 1, 0.5)
 	end)
 end
-
--- A gentle sway (rotate -3 to 3 degrees and back), run by the engine. It used to
--- squash and lift the body by about 1.5px, but Roblox snaps sizes and positions to
--- whole pixels, so that only moved a couple of times a second and looked like a few
--- fps. Rotation isn't snapped, so this stays smooth.
 local function bob(M, period)
 	M.Body.Rotation = -3
 	return loopTween(M.Body, period / 2, { Rotation = 3 })
 end
-
-------------------------------------------------------------------------
--- Elements: option registry, the shared row and sections (mochi.js containerAPI)
-------------------------------------------------------------------------
-
--- obj.M(x) and obj:M(x) both work
 local function method(obj, f)
 	return function(a, ...)
 		if a == obj then return f(...) end
 		return f(a, ...)
 	end
 end
-
 local function trim(s)
 	return (string.match(s, "^%s*(.-)%s*$"))
 end
-
--- string.upper only knows a to z. upperText also capitalizes accented Latin (Vietnamese,
--- Indonesian, European languages) and Cyrillic, so translated labels in capitals don't come
--- out half lowercase. Scripts without capitals (Chinese, Thai) pass through unchanged.
 local function upperText(s)
 	s = tostring(s or "")
 	if not s:find("[\128-\255]") then return string.upper(s) end
-	-- utf8.codes errors on bytes that aren't valid UTF-8; such text gets plain string.upper
-	-- instead of breaking the element that shows it
 	local ok, result = pcall(function()
 		local out = {}
 		for _, c in utf8.codes(s) do
@@ -1968,7 +1647,7 @@ local function upperText(s)
 				c = c - 0x50
 			elseif c % 2 == 1 and ((c >= 0x100 and c <= 0x137) or (c >= 0x14A and c <= 0x177) or (c >= 0x1EA0 and c <= 0x1EF9)) then
 				c = c - 1
-			elseif c == 0x1A1 or c == 0x1B0 then -- ơ ư
+			elseif c == 0x1A1 or c == 0x1B0 then
 				c = c - 1
 			end
 			out[#out + 1] = utf8.char(c)
@@ -1977,15 +1656,10 @@ local function upperText(s)
 	end)
 	return ok and result or string.upper(s)
 end
-
--- Runs the element's Callback and every OnChanged function with its value
 local function fire(obj)
 	safeCall(obj.Callback, obj.Value)
 	for _, f in ipairs(obj._cbs) do safeCall(f, obj.Value) end
 end
-
--- Gives an element its Id and OnChanged and puts it in Mochi.Options[id].
--- OnChanged(fn) runs fn once right away with the current value, like Fluent.
 local function register(id, obj)
 	obj.Id = id
 	obj._cbs = {}
@@ -1999,18 +1673,13 @@ local function register(id, obj)
 	if id ~= nil then Mochi.Options[id] = obj end
 	return obj
 end
-
--- Greyscale of a colour, for locked rows (CSS filter: grayscale(1))
 local function grey(c)
 	local l = c.R * 0.299 + c.G * 0.587 + c.B * 0.114
 	return Color3.new(l, l, l)
 end
-
 local function elBg(top)
 	return function(T) return ColorSequence.new(T[top], T.el) end
 end
-
--- Title pill (.el-badge). lock = true gives the warning-coloured lock badge.
 local function rowBadge(parent, text, lock, order)
 	text = upperText(text)
 	local tw0 = measure(text, F_BODY_X, 9.5).X
@@ -2036,12 +1705,6 @@ local function rowBadge(parent, text, lock, order)
 	})
 	return b
 end
-
--- The shared row (.el) every element is built on:
---   [icon chip] [title + badges / description] [controls]
--- opts: Click (shrinks when pressed, OnClick runs), Hover (default true), OnHover(on),
--- Top (align to the top), DescGap, IndexDesc = false (search skips the description).
--- Elements put their controls in R.Right(w, h) and call R.Finish() at the end.
 local function buildRow(W, ctx, o, kind, opts)
 	opts = opts or {}
 	local R = {
@@ -2058,10 +1721,7 @@ local function buildRow(W, ctx, o, kind, opts)
 		locked = nil
 	end
 	R.Locked = locked
-
-	-- The slot is what the list lays out. The card sits inside so it can shake and shrink.
 	local slot = frame(ctx.holder, { Name = kind, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = ctx.next() })
-
 	local card = button(slot, { Name = "Card", Size = UDim2.new(1, 0, 0, 56), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 0, BackgroundColor3 = WHITE })
 	local bg = make("UIGradient", { Rotation = 90, Parent = card })
 	paint(bg, "Color", elBg("elTop"))
@@ -2074,8 +1734,6 @@ local function buildRow(W, ctx, o, kind, opts)
 		PaddingRight = UDim.new(0, 14),
 		Parent = card,
 	})
-	-- The card stacks the main line and an optional second line (the slider track),
-	-- 12px apart. The main line holds the chip, the text and the controls.
 	local valign = opts.Top and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Center
 	make("UIListLayout", { Padding = UDim.new(0, 12), VerticalAlignment = valign, SortOrder = Enum.SortOrder.LayoutOrder, Parent = card })
 	local line = frame(card, { Name = "Line", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1 })
@@ -2090,10 +1748,6 @@ local function buildRow(W, ctx, o, kind, opts)
 	function R.Below(h)
 		return frame(card, { Name = "Below", Size = UDim2.new(1, 0, 0, h), LayoutOrder = 2 })
 	end
-
-	-- Icon chip (.el-ic): 34px, acc-soft background, 17px accent icon. The filled twin
-	-- is made the first time style 2 turns on. Paragraphs pass a smaller chip in their
-	-- callout colour (opts.ChipSize, ChipRadius, ChipColor, ChipAlpha).
 	local iconCut = 0
 	local chip, icOut, icFill, popScale = nil, nil, nil, nil
 	if o.Icon then
@@ -2104,8 +1758,6 @@ local function buildRow(W, ctx, o, kind, opts)
 		icOut = Icon(chip, o.Icon, 17, opts.ChipColor or "acc1")
 		center(icOut.Frame)
 	end
-
-	-- Text column: title row (title and badges) and the wrapping description
 	local text = frame(line, { Name = "Text", Size = UDim2.new(1, -iconCut, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
 	make("UIListLayout", { Padding = UDim.new(0, opts.DescGap or 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = text })
 	local titleRow = frame(text, { Size = UDim2.new(1, 0, 0, 17), LayoutOrder = 1, Visible = R.Title ~= "" })
@@ -2142,8 +1794,6 @@ local function buildRow(W, ctx, o, kind, opts)
 		Visible = R.Description ~= "",
 	})
 	R._titleL, R._descL, R._chip, R._icon = titleL, descL, chip, icOut
-
-	-- Controls on the right. A locked row dims them to 35%, so they go in a CanvasGroup.
 	local right, rightCut = nil, 0
 	function R.Right(w, h)
 		if not right then
@@ -2154,8 +1804,6 @@ local function buildRow(W, ctx, o, kind, opts)
 		text.Size = UDim2.new(1, -(iconCut + rightCut), 0, 0)
 		return right
 	end
-
-	-- Border colour for the current state (normal, hover, flash)
 	local hovered, flashing = false, false
 	local function paintBorder(t)
 		if flashing then return end
@@ -2182,8 +1830,6 @@ local function buildRow(W, ctx, o, kind, opts)
 			if opts.OnClick then opts.OnClick() end
 		end)
 	end
-
-	-- Search jump: accent border for 55% of 1.6s, then eases back
 	local flashTok = 0
 	function R.Flash()
 		flashTok = flashTok + 1
@@ -2197,9 +1843,6 @@ local function buildRow(W, ctx, o, kind, opts)
 			paintBorder(0.72)
 		end)
 	end
-
-	-- Style 2 (on toggles and Primary buttons): accent chip at 24%, filled accent icon,
-	-- tilted -6deg
 	function R.SetStyle2(on, animate)
 		if not chip or locked then return end
 		local t = animate and 0.25 or 0
@@ -2218,8 +1861,6 @@ local function buildRow(W, ctx, o, kind, opts)
 			if icFill then icFill.Frame.Visible = false end
 		end
 	end
-
-	-- Shared text API
 	local entry = nil
 	R.SetTitle = function(t)
 		R.Title = tostring(t or "")
@@ -2233,14 +1874,10 @@ local function buildRow(W, ctx, o, kind, opts)
 		descL.Visible = R.Description ~= ""
 		if entry and opts.IndexDesc ~= false then entry.desc = R.Description end
 	end
-
-	-- Search index entry
 	if R.Title ~= "" then
 		entry = { title = R.Title, desc = opts.IndexDesc == false and "" or R.Description, type = kind, R = R, icon = o.Icon, tab = ctx.tab, section = ctx.section }
 		W._index[#W._index + 1] = entry
 	end
-
-	-- Locked: grey chip at 60%, dimmed controls, and a click shakes the row and warns
 	function R.Finish()
 		if not locked then return end
 		if chip then
@@ -2269,11 +1906,7 @@ local function buildRow(W, ctx, o, kind, opts)
 	end
 	return R
 end
-
--- Section header (.mw-section): gradient diamond, Fredoka title, fading line.
--- first = it's the first thing on the page (4px on top instead of 20).
 local function sectionHeader(page, title, first, order)
-	-- The list already puts 7px between items: 20px above (4 when first), 9 below
 	local top = first and 4 or 13
 	local h = frame(page, { Name = "Section", Size = UDim2.new(1, 0, 0, top + 17 + 2), LayoutOrder = order })
 	local d = box(h, WHITE, { AnchorPoint = C, Position = UDim2.fromOffset(8, top + 8.5), Size = UDim2.fromOffset(8, 8), Rotation = 45 })
@@ -2294,8 +1927,6 @@ local function sectionHeader(page, title, first, order)
 	make("UIGradient", { Transparency = NumberSequence.new(0, 1), Parent = line })
 	return h
 end
-
--- SetTitle and SetDesc on an element object, from its row
 local function textApi(R, obj)
 	obj = obj or {}
 	obj.Title = R.Title
@@ -2306,21 +1937,15 @@ local function textApi(R, obj)
 	obj.SetDesc = method(obj, function(d) R.SetDesc(d) end)
 	return obj
 end
-
--- Paragraph types: colour token and icon
 local PARA = {
 	info = { "info", "info" },
 	success = { "ok", "check-circle" },
 	warning = { "warn", "alert" },
 	error = { "bad", "x-circle" },
 }
-
-local TG_BLUSH = hex("#ff86b8") -- toggle knob cheeks
-
-local SL_BLUSH = hex("#ff9fc8") -- slider knob cheeks
+local TG_BLUSH = hex("#ff86b8")
+local SL_BLUSH = hex("#ff9fc8")
 local MODES_KB = { Toggle = true, Hold = true, Always = true }
-
--- Key name for keybinds: "F", "LeftShift" (Enum.KeyCode names). nil for none.
 local function keyName(v)
 	if v == nil then return nil end
 	if typeof(v) == "EnumItem" then return v.Name end
@@ -2328,20 +1953,13 @@ local function keyName(v)
 	if v == "" or v == "None" then return nil end
 	return v
 end
-
--- Border for a text field. Focus and hover only make it a little stronger: no accent
--- colour and no glow ring.
 local function strongBorder(T) return 1 - math.min(T.strokeStrongA * 2, 1) end
 local function fieldRing(o)
 	return stroke(o, "strokeStrong", "strokeStrongA", 1)
 end
-
 local function fieldFocus(s, _, on)
 	paint(s, "Transparency", on and strongBorder or invA("strokeStrongA"), 0.15)
 end
-
--- Checkerboard under see-through colours (.checker): white with #d9d3e3 squares,
--- 4px each. w and h are the area's size.
 local CHECK = hex("#d9d3e3")
 local function checker(parent, w, h)
 	local f = frame(parent, { Name = "Checker", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0, BackgroundColor3 = WHITE })
@@ -2354,11 +1972,7 @@ local function checker(parent, w, h)
 	end
 	return f
 end
-
--- Colour picker presets (same as the preview)
 local CP_PRESETS = { "#ff8fcf", "#a78bfa", "#6ee7c8", "#8fb8ff", "#fbbf6a", "#ff6b86", "#ffffff", "#2b2236" }
-
--- "#ff8fcf", "ff8fcf" or a Color3 to a Color3 (nil if it isn't one)
 local function toColor(v)
 	if typeof(v) == "Color3" then return v end
 	if type(v) ~= "string" then return nil end
@@ -2366,17 +1980,12 @@ local function toColor(v)
 	if not h then return nil end
 	return hex(h)
 end
-
--- A Default for a list of values: the value itself when the list has it, otherwise a
--- number counts from 1 in the list. Lists of numbers ({ 1, 5, 10 }) keep working.
 local function listDefault(values, def)
 	if def == nil then return nil end
 	if table.find(values, def) then return def end
 	if type(def) == "number" then return values[def] end
 	return def
 end
-
--- Multi dropdown values: a list { "A", "B" } or a set { A = true } to a set
 local function toSet(v)
 	local set = {}
 	if type(v) ~= "table" then return set end
@@ -2389,8 +1998,6 @@ local function toSet(v)
 	end
 	return set
 end
-
--- Puts the element methods on owner (a tab or a section). Elements go in holder.
 local function containerAPI(owner, W, holder, tab, section)
 	local n = 0
 	local ctx = {
@@ -2404,9 +2011,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		count = function() return n end,
 	}
 	owner._ctx = ctx
-
-	-- Tab:AddParagraph({ Title, Content, Type, Icon }). Type (Info, Success, Warning,
-	-- Error) tints the row and picks the icon. Content can have "\n" line breaks.
 	owner.AddParagraph = method(owner, function(o)
 		o = o or {}
 		local kind = o.Type and string.lower(tostring(o.Type)) or nil
@@ -2423,7 +2027,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			ChipAlpha = c and 0.18,
 		})
 		if c then
-			-- color-mix(c 9%, el) background, c at 28% border
 			paint(R._bg, "Color", function(T)
 				local m = mix(T[c], 0.09, T.el)
 				return ColorSequence.new(m, m)
@@ -2431,17 +2034,12 @@ local function containerAPI(owner, W, holder, tab, section)
 			R.Border = { c, 0.28 }
 			R.PaintBorder()
 		else
-			-- el at 55%
 			R._card.BackgroundTransparency = 0.45
 			paint(R._bg, "Color", function(T) return ColorSequence.new(T.el, T.el) end)
 		end
 		R.Finish()
 		return textApi(R)
 	end)
-
-	-- Tab:AddButton({ Title, Description, Icon, Callback, Style = "Primary" or "Accent", Badge, Locked })
-	-- Accent fills the whole row with the theme's accent gradient, for the one button on a
-	-- page that has to stand out.
 	owner.AddButton = method(owner, function(o)
 		o = o or {}
 		local primary = o.Style == "Primary"
@@ -2450,8 +2048,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		local R = buildRow(W, ctx, o, "Button", {
 			Click = true,
 			OnClick = function() safeCall(o.Callback) end,
-			-- The chevron turns accent and nudges 3px right. An accent row has its own hover
-			-- (below), since the row's hover tint would cover the gradient.
 			Hover = not accent,
 			OnHover = function(on)
 				if not chev then return end
@@ -2474,8 +2070,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				R._chip.BackgroundTransparency = 0.86
 				R._icon.SetColor("onAcc")
 			end
-			-- On hover the gradient slides toward the second accent, the border follows it,
-			-- and the chevron nudges right
 			onHover(card, function()
 				tw(bg, 0.35, { Offset = Vector2.new(-0.3, 0) })
 				paint(R._stroke, "Color", "acc2", 0.2)
@@ -2486,7 +2080,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				tw(chev.Frame, 0.3, { Position = UDim2.fromOffset(0, 0) }, BACK)
 			end)
 		elseif primary then
-			-- Style 2 chip, accent border at 32% that goes full on hover
 			R.Border = { "acc1", 0.32 }
 			R.BorderHover = { "acc1", 1 }
 			R.PaintBorder()
@@ -2495,9 +2088,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return textApi(R)
 	end)
-
-	-- Tab:AddToggle(id, { Title, Description, Icon, Default, Callback, Badge, Locked })
-	-- The knob is a tiny mochi: asleep when off, awake and blushing when on.
 	owner.AddToggle = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
@@ -2507,7 +2097,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			OnClick = function() obj.SetValue(not obj.Value) end,
 		})
 		local hold = R.Right(48, 28)
-		-- Track: 48x28 with its 1px border (the stroke sits outside the frame)
 		local trk = box(hold, "input", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(46, 26) })
 		corner(trk, 13)
 		local ts = stroke(trk, "strokeStrong", "strokeStrongA", 1)
@@ -2515,9 +2104,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		onBg.BackgroundTransparency = 1
 		corner(onBg, FULL)
 		gradient(onBg, "acc1", "acc2")
-
-		-- Knob: 22px, 2px in from the edge. The body squashes for the squish keyframes,
-		-- so the face is placed in fractions of it.
 		local kn = frame(trk, { Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(22, 22) })
 		local ksh = box(kn, BLACK, { AnchorPoint = C, Position = UDim2.new(0.5, 0, 0.5, 2), Size = UDim2.new(1, 2, 1, 2) }, 0.16)
 		corner(ksh, UDim.new(0.5, 0))
@@ -2532,23 +2118,19 @@ local function containerAPI(owner, W, holder, tab, section)
 		local blushR = part(TG_BLUSH, 16, 12, 4.5, 2.4)
 		local eyeL = part(EYE, 5, 9, 4, 1.6)
 		local eyeR = part(EYE, 13, 9, 4, 1.6)
-
 		local function look(on, animate)
 			local t = animate and 0.3 or 0
 			tw(onBg, t, { BackgroundTransparency = on and 0 or 1 })
 			paint(ts, "Transparency", on and 1 or invA("strokeStrongA"), t)
 			tw(kn, animate and 0.3 or 0, { Position = UDim2.fromOffset(on and 22 or 2, 2) })
-			-- Eyes open from sleepy lines; the blush shows
 			local et = animate and 0.2 or 0
 			local ey, ew, eh = on and 7.5 or 9, on and 3.6 or 4, on and 4 or 1.6
 			tw(eyeL, et, { Position = UDim2.fromScale(5 / 22, ey / 22), Size = UDim2.fromOffset(ew, eh) })
 			tw(eyeR, et, { Position = UDim2.fromScale((17 - ew) / 22, ey / 22), Size = UDim2.fromOffset(ew, eh) })
 			tw(blushL, animate and 0.25 or 0, { BackgroundTransparency = on and 0.05 or 1 })
 			tw(blushR, animate and 0.25 or 0, { BackgroundTransparency = on and 0.05 or 1 })
-			-- The knob just slides: no squash, no overshoot, nothing changes size
 			R.SetStyle2(on, animate)
 		end
-
 		obj = register(id, textApi(R, { Type = "Toggle", Value = o.Default == true, Callback = o.Callback }))
 		obj.SetValue = method(obj, function(v, silent)
 			obj.Value = v and true or false
@@ -2559,37 +2141,24 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddBanner({ Title, Content, Mood, Buttons = { { Title, Icon, Callback } } })
 	owner.AddBanner = method(owner, function(o)
 		o = o or {}
-		-- The height comes from the text (min 118), set by fit() below. Roblox's automatic
-		-- size can't be used here: the circles and the glow hang past the bottom edge, and
-		-- an automatic height keeps growing to include them.
 		local slot = frame(holder, { Name = "Banner", Size = UDim2.new(1, 0, 0, 118), LayoutOrder = ctx.next() })
-		-- The card is a CanvasGroup, the only thing that clips to rounded corners
 		local cg = make("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = slot })
 		corner(cg, 18)
 		local deco = frame(cg, { Size = UDim2.fromScale(1, 1) })
 		local bgf = box(deco, WHITE, { Size = UDim2.fromScale(1, 1) })
 		gradient(bgf, "acc1", "acc2")
-		-- Two soft white circles
 		local c1 = box(deco, WHITE, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 40, 0, -70), Size = UDim2.fromOffset(180, 180) }, 0.16)
 		corner(c1, UDim.new(0.5, 0))
 		local c2 = box(deco, WHITE, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -120, 1, 50), Size = UDim2.fromOffset(90, 90) }, 0.16)
 		corner(c2, UDim.new(0.5, 0))
-		-- Mascot at the bottom right, tilted -8deg, bobbing (bannerBob, 3.6s). It lives
-		-- outside the CanvasGroup: anything that moves inside one makes the group redraw
-		-- its whole texture every frame. A plain clipping frame cuts its feet off at the
-		-- bottom edge instead (it sits 18px in from the right, past the rounded corner).
 		local mClip = frame(slot, { Name = "MascotClip", Size = UDim2.fromScale(1, 1), ClipsDescendants = true })
 		local M = newMascot(mClip, 112, o.Mood or "happy")
 		M.Root.AnchorPoint = Vector2.new(1, 1)
 		M.Root.Position = UDim2.new(1, -18, 1, 6)
 		M.Root.Rotation = -8
-		-- sways between -8 and -3 degrees: rotation stays smooth where a 4px bob snapped
 		loopTween(M.Root, 1.8, { Rotation = -3 })
-
 		local content = frame(cg, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 		make("UIPadding", {
 			PaddingTop = UDim.new(0, 18),
@@ -2625,8 +2194,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		})
 		make("UISizeConstraint", { MaxSize = Vector2.new(360, math.huge), Parent = text })
 		text.Visible = text.Text ~= ""
-
-		-- Buttons: the first is white, the rest are see-through ghosts
 		local btns = o.Buttons or {}
 		if #btns > 0 then
 			local row = frame(content, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3 })
@@ -2663,8 +2230,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				b.Activated:Connect(function() safeCall(bt.Callback) end)
 			end
 		end
-
-		-- Banner height = text height in unscaled pixels (tab buttons are 40 tall)
 		local function fit()
 			local k = tab._btn.AbsoluteSize.Y / 40
 			if k <= 0 then return end
@@ -2673,7 +2238,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		tab._btn:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
-
 		local api = {}
 		api.SetTitle = method(api, function(t) title.Text = tostring(t or "") end)
 		api.SetDesc = method(api, function(t)
@@ -2682,9 +2246,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		end)
 		return api
 	end)
-
-	-- Tab:AddStats({ Items = { { Title, Value, Icon } }, Columns }) -> { Set(title, value, bump) }
-	-- Tiles fill the width, at least 104 wide each, unless Columns is given.
 	owner.AddStats = method(owner, function(o)
 		o = o or {}
 		local items = o.Items or {}
@@ -2699,7 +2260,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		local function relayout()
 			local n = tonumber(o.Columns)
 			if not n then
-				-- grid width in unscaled pixels (tab buttons are 40 tall)
 				local k = tab._btn.AbsoluteSize.Y / 40
 				if k <= 0 or grid.AbsoluteSize.X <= 0 then return end
 				local w = grid.AbsoluteSize.X / k
@@ -2712,7 +2272,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		end
 		grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
 		relayout()
-
 		local map = {}
 		for i, it in ipairs(items) do
 			local tile = box(grid, WHITE, { LayoutOrder = i })
@@ -2720,12 +2279,10 @@ local function containerAPI(owner, W, holder, tab, section)
 			paint(tg, "Color", elBg("elTop"))
 			corner(tile, 14)
 			stroke(tile, "stroke", "strokeA", 1)
-			-- Corner circle in acc-soft, clipped to the tile's rounded corner
 			local clipG = make("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tile })
 			corner(clipG, 14)
 			local circ = box(clipG, "acc1", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 18, 0, -18), Size = UDim2.fromOffset(54, 54) }, 0.15)
 			corner(circ, UDim.new(0.5, 0))
-			-- Key: accent icon and the uppercase title
 			local ic = Icon(tile, it.Icon or "star", 13, "acc1")
 			ic.Frame.AnchorPoint = Vector2.new(0, 0.5)
 			ic.Frame.Position = UDim2.new(0, 12, 0, 17)
@@ -2739,7 +2296,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				TextXAlignment = LEFT,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 			})
-			-- Value: Fredoka 18. It grows from its left edge on bump.
 			local v = label(tile, {
 				AnchorPoint = Vector2.new(0, 0.5),
 				Position = UDim2.fromOffset(12, 37.5),
@@ -2752,10 +2308,7 @@ local function containerAPI(owner, W, holder, tab, section)
 			})
 			map[tostring(it.Title)] = { v = v, sc = make("UIScale", { Parent = v }), tok = 0 }
 		end
-
 		local api = {}
-		-- A new value tints the text with the accent for a moment. Nothing moves or
-		-- changes size.
 		api.Set = method(api, function(title, value, bump)
 			local e = map[tostring(title)]
 			value = tostring(value)
@@ -2771,9 +2324,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		end)
 		return api
 	end)
-
-	-- Tab:AddSlider(id, { Title, Description, Icon, Min, Max, Default, Rounding, Suffix, Callback })
-	-- Rounding is decimal places. The value box takes typed numbers too.
 	owner.AddSlider = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
@@ -2782,8 +2332,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		local Rounding = math.max(0, math.floor(tonumber(o.Rounding) or 0))
 		local Suffix = tostring(o.Suffix or "")
 		local R = buildRow(W, ctx, o, "Slider", {})
-
-		-- Value box (.sl-val): 76x28, accent ring while focused
 		local vb = R.Right(76, 28)
 		local valBox = make("TextBox", {
 			Position = UDim2.fromOffset(1, 1),
@@ -2799,19 +2347,13 @@ local function containerAPI(owner, W, holder, tab, section)
 		paint(valBox, "TextColor3", "text")
 		corner(valBox, 9)
 		local vs, vRingS = fieldRing(valBox, 9)
-
-		-- Track (.sl-track): 8px, 4px in from the sides, 6px above the card padding
 		local below = R.Below(14)
 		local trk = box(below, "input", { Position = UDim2.fromOffset(4, 0), Size = UDim2.new(1, -8, 0, 8) })
 		corner(trk, 9)
 		local fill = box(trk, WHITE, { Size = UDim2.fromScale(0, 1) })
 		corner(fill, FULL)
 		gradient(fill, "acc1", "acc2")
-		-- A taller invisible hit area (.sl-track::before). It stops 6px below the track so
-		-- it stays inside the row and never stretches the row height.
 		local hit = button(trk, { Position = UDim2.fromOffset(0, -10), Size = UDim2.new(1, 0, 1, 16) })
-
-		-- Knob: a 24x21 mochi with a ring and a soft shadow. The body squashes while dragging.
 		local kn = frame(trk, { AnchorPoint = C, Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(24, 21) })
 		local ksh = box(kn, BLACK, { AnchorPoint = C, Position = UDim2.new(0.5, 0, 0.5, 3), Size = UDim2.new(1, 4, 1, 4) }, 0.14)
 		corner(ksh, UDim.new(0.5, 0))
@@ -2826,15 +2368,12 @@ local function containerAPI(owner, W, holder, tab, section)
 		dot(SL_BLUSH, 0.78, 0.7, 6, 3.6)
 		dot(EYE, 0.34, 0.54, 3, 3)
 		dot(EYE, 0.66, 0.54, 3, 3)
-
-		-- Bubble with the value, above the knob while dragging
-		local bubAt = frame(trk, { Size = UDim2.fromOffset(0, 0) }) -- follows the knob
+		local bubAt = frame(trk, { Size = UDim2.fromOffset(0, 0) })
 		local bub = box(bubAt, "text", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(0, -6), Size = UDim2.fromOffset(40, 21) })
 		bub.BackgroundTransparency = 1
 		corner(bub, 8)
 		local bubL = label(bub, { Size = UDim2.fromScale(1, 1), FontFace = F_BODY_X, TextSize = 11, TextColor3 = "bg", TextTransparency = 1 })
 		local bubS = make("UIScale", { Scale = 0.6, Parent = bub })
-
 		local obj = nil
 		local function fmt(v) return tostring(v) .. Suffix end
 		obj = register(id, textApi(R, {
@@ -2861,8 +2400,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		end)
 		obj.Value = nil
 		obj.SetValue(tonumber(o.Default) or Min, true)
-
-		-- Dragging: knob squashes (1.2 x 0.86) and the bubble pops up
 		local startX = 0
 		local function setFromX(x)
 			local a, s = trk.AbsolutePosition.X, trk.AbsoluteSize.X
@@ -2888,7 +2425,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			tab._page.ScrollingEnabled = true
 			dragLook(false)
 		end)
-
 		valBox.Focused:Connect(function()
 			valBox.Text = tostring(obj.Value)
 			valBox.SelectionStart = 1
@@ -2904,15 +2440,11 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddSegmented(id, { Title, Description, Icon, Values, Default, Callback })
-	-- Default is a value or its number in the list.
 	owner.AddSegmented = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
 		local Values = o.Values or {}
 		local R = buildRow(W, ctx, o, "Segmented", {})
-		-- Button widths come from the text: 13px padding each side
 		local xs, ws, total = {}, {}, 3
 		for i, v in ipairs(Values) do
 			ws[i] = measure(tostring(v), F_BODY_X, 12).X + 26
@@ -2924,7 +2456,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		local seg = box(hold, "input", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(total, 34) })
 		corner(seg, 12)
 		stroke(seg, "strokeStrong", "strokeStrongA", 1)
-		-- Gradient pill
 		local pill = box(seg, WHITE, { Position = UDim2.fromOffset(3, 3), Size = UDim2.fromOffset(10, 28) })
 		corner(pill, 9)
 		gradient(pill, "acc1", "acc2")
@@ -2974,16 +2505,11 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddInput(id, { Title, Description, Icon, Default, Placeholder, Numeric, Finished,
-	-- MaxLength, Callback }). Finished = true fires when the box loses focus instead of
-	-- on every change.
 	owner.AddInput = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
 		local maxLen = tonumber(o.MaxLength)
 		local R = buildRow(W, ctx, o, "Input", {})
-		-- Field (.mw-field): 184x34, clear X once there's text
 		local hold = R.Right(184, 34)
 		local field = box(hold, "input", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(182, 32) })
 		corner(field, 11)
@@ -3011,7 +2537,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			x.Visible = on
 			inp.Size = UDim2.new(1, on and -(11 + 8 + 18 + 6) or -19, 1, 0)
 		end
-
 		local obj = nil
 		local muted = false
 		obj = register(id, textApi(R, { Type = "Input", Callback = o.Callback, Value = inp.Text }))
@@ -3047,30 +2572,23 @@ local function containerAPI(owner, W, holder, tab, section)
 			obj.SetValue("")
 			inp:CaptureFocus()
 		end)
-		-- Clicking the row focuses the field
 		R._card.Activated:Connect(function()
 			if not R.Locked then inp:CaptureFocus() end
 		end)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddKeybind(id, { Title, Description, Icon, Default, Mode, Callback, ChangedCallback })
-	-- Click to rebind (Esc cancels). Right-click, or tap the mode pill, to cycle Toggle,
-	-- Hold and Always. Callback gets the state on every press.
 	owner.AddKeybind = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
 		local obj = nil
-		local listen = nil -- function(on) set below
+		local listen = nil
 		local function stopMe() listen(false) end
 		local R = buildRow(W, ctx, o, "Keybind", {
 			Click = true,
 			OnClick = function() listen(true) end,
 		})
 		local hold = R.Right(80, 30)
-		-- Keycap (.kb): pressed look while the key is held
-		-- box-shadow 0 3px 0 strokeStrong: the cap's outline shape, 3px lower
 		local capShadow = box(hold, "strokeStrong", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(36, 30) }, "strokeStrongA")
 		corner(capShadow, 9)
 		local cap = box(hold, WHITE, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -1, 0, -1), Size = UDim2.fromOffset(34, 28) })
@@ -3079,20 +2597,17 @@ local function containerAPI(owner, W, holder, tab, section)
 		paint(capG, "Color", function(T) return ColorSequence.new(T.elTop, T.input) end)
 		local capS = stroke(cap, "strokeStrong", "strokeStrongA", 1)
 		local capL = label(cap, { Size = UDim2.fromScale(1, 1), FontFace = F_BODY_X, TextSize = 12 })
-		-- Mode pill (.kb-mode). Tapping it cycles the mode (the touch stand-in for right-click).
 		local modeB = button(hold, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -44, 0.5, 0), Size = UDim2.fromOffset(40, 17), BackgroundTransparency = 0 })
 		paint(modeB, "BackgroundColor3", "input")
 		corner(modeB, 9)
 		stroke(modeB, "stroke", "strokeA", 1)
 		local modeL = label(modeB, { Size = UDim2.fromScale(1, 1), FontFace = F_BODY_X, TextSize = 10.5, TextColor3 = "sub" })
-
 		local listening, down, blinkT = false, false, nil
 		local function capLook()
 			local hot = listening or down
 			paint(capS, "Color", hot and "acc1" or "strokeStrong", 0.15)
 			paint(capS, "Transparency", hot and 0 or invA("strokeStrongA"), 0.15)
 			paint(capL, "TextColor3", hot and "acc1" or "text", 0.15)
-			-- .kb sits 2px up on its 3px edge; pressed, it drops onto it
 			tw(cap, 0.1, { Position = UDim2.new(1, -1, 0, down and 1 or -1) })
 			tw(capShadow, 0.1, { Position = UDim2.new(1, 0, 0, down and 0 or 1) })
 		end
@@ -3108,7 +2623,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			modeB.Position = UDim2.new(1, -(cw + 2 + 8), 0.5, 0)
 			R.Right(mw + 1 + 8 + cw + 2, 30)
 		end
-		-- blink: the keycap fades to 45% and back every second while listening
 		function listen(on)
 			if R.Locked then return end
 			listening = on
@@ -3118,7 +2632,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			end
 			capL.TextTransparency = 0
 			if on then
-				-- Only one keybind listens at a time
 				if W._listenStop and W._listenStop ~= stopMe then W._listenStop() end
 				W._listenStop = stopMe
 				blinkT = loopTween(capL, 0.5, { TextTransparency = 0.55 })
@@ -3133,7 +2646,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			capLook()
 			drawKb()
 		end
-
 		obj = register(id, textApi(R, {
 			Type = "Keybind",
 			Value = keyName(o.Default) or "None",
@@ -3142,7 +2654,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			Callback = o.Callback,
 		}))
 		local clicks, held = {}, false
-		-- Like Fluent: OnChanged fires when the key changes, not on every press
 		obj.OnChanged = method(obj, function(fn)
 			if type(fn) == "function" then obj._cbs[#obj._cbs + 1] = fn end
 			return obj
@@ -3198,15 +2709,11 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddDropdown(id, { Title, Description, Icon, Values, Default, Multi, AllowNull,
-	-- Searchable, Callback }). Multi values are { [name] = true }, like Fluent.
 	owner.AddDropdown = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
 		local Multi, AllowNull = o.Multi == true, o.AllowNull == true
 		local R = buildRow(W, ctx, o, "Dropdown", {})
-		-- The box (.dd-box): 132 to 190 wide, text, "+N" pill for multi, chevron
 		local hold = R.Right(134, 36)
 		local bx = button(hold, { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(132, 34), BackgroundTransparency = 0 })
 		paint(bx, "BackgroundColor3", "input")
@@ -3221,14 +2728,11 @@ local function containerAPI(owner, W, holder, tab, section)
 		chev.Frame.AnchorPoint = Vector2.new(1, 0.5)
 		chev.Frame.Position = UDim2.new(1, -9, 0.5, 0)
 		local isOpen, hovered = false, false
-
 		local obj = nil
 		obj = register(id, textApi(R, { Type = "Dropdown", Values = {}, Multi = Multi, Callback = o.Callback, Value = Multi and {} or nil }))
 		for i, v in ipairs(o.Values or {}) do obj.Values[i] = v end
-
 		local function boxLook()
 			local hot = isOpen or hovered
-			-- a slightly stronger border on hover and while open, no glow
 			paint(bs, "Transparency", hot and strongBorder or invA("strokeStrongA"), 0.15)
 			tw(chev.Frame, 0.35, { Rotation = isOpen and 180 or 0 }, BACK)
 			chev.SetColor(isOpen and "text" or "sub", 0.15)
@@ -3240,7 +2744,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			hovered = false
 			boxLook()
 		end)
-
 		local function render()
 			local shown, extra = "", 0
 			if Multi then
@@ -3264,13 +2767,11 @@ local function containerAPI(owner, W, holder, tab, section)
 				more.Size = UDim2.fromOffset(mw, 16)
 				mw = mw + 6
 			end
-			-- Width: padding 11 + text + pill + 6 + chevron 16 + 9, kept between 132 and 190
 			local w = math.clamp(11 + measure(shown, F_BODY, 12.5).X + mw + 6 + 16 + 9, 132, 190)
 			bx.Size = UDim2.fromOffset(w - 2, 34)
 			txt.Size = UDim2.new(1, -(11 + mw + 6 + 16 + 9), 1, 0)
 			R.Right(w, 36)
 		end
-
 		obj.SetValues = method(obj, function(list)
 			obj.Values = {}
 			for i, v in ipairs(list or {}) do obj.Values[i] = v end
@@ -3291,14 +2792,11 @@ local function containerAPI(owner, W, holder, tab, section)
 			obj.Value = listDefault(obj.Values, o.Default)
 		end
 		render()
-
-		-- The list popup
 		local function buildList(inner, P)
 			local q = ""
 			local y = 0
 			local searchable = o.Searchable
 			if searchable == nil then searchable = #obj.Values > 6 end
-			-- Search field (.dd-search)
 			if searchable then
 				local sf = box(inner, "input", { Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 0, 30) })
 				corner(sf, 10)
@@ -3334,7 +2832,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					q = string.lower(si.Text)
 					P.redraw()
 				end)
-				-- Focus it right away where there's a keyboard (a phone would pop its keyboard up)
 				if UserInputService.KeyboardEnabled then
 					task.delay(0.03, function()
 						if si.Parent then si:CaptureFocus() end
@@ -3355,10 +2852,8 @@ local function containerAPI(owner, W, holder, tab, section)
 				Parent = inner,
 			})
 			paint(list, "ScrollBarImageColor3", "elActive")
-			-- the items keep 6px clear of the scrollbar when it shows
 			make("UIPadding", { PaddingRight = UDim.new(0, 6), Parent = list })
 			make("UIListLayout", { Padding = UDim.new(0, 1), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
-			-- Footer for multi (.dd-foot): Select all and Clear
 			local foot = nil
 			if Multi then
 				foot = frame(inner, { Size = UDim2.new(1, 0, 0, 35) })
@@ -3392,9 +2887,7 @@ local function containerAPI(owner, W, holder, tab, section)
 					P.redraw()
 				end)
 			end
-
 			local items = {}
-			-- Rebuilds the list. tickV is a value whose new check box pops (the tick keyframes).
 			function P.redraw(tickV)
 				for _, it in ipairs(items) do it:Destroy() end
 				items = {}
@@ -3403,12 +2896,10 @@ local function containerAPI(owner, W, holder, tab, section)
 					if q == "" or string.find(string.lower(tostring(v)), q, 1, true) then
 						n = n + 1
 						local sel = (Multi and obj.Value[v] == true) or (not Multi and obj.Value == v)
-						-- Item (.dd-item): acc-soft when selected, el-hover on hover
 						local it = button(list, { Size = UDim2.new(1, 0, 0, 32), LayoutOrder = n, BackgroundTransparency = sel and 0.85 or 1 })
 						paint(it, "BackgroundColor3", sel and "acc1" or "elHover")
 						corner(it, 9)
 						items[#items + 1] = it
-						-- Check (.dd-check). Multi shows a box that fills with the gradient.
 						local ck = frame(it, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(17, 17) })
 						local ckSc = make("UIScale", { Parent = ck })
 						if Multi then
@@ -3488,10 +2979,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddColorpicker(id, { Title, Description, Icon, Default, Transparency, Callback })
-	-- Value is a Color3. Default takes a Color3 or a hex string. Transparency (0 to 1)
-	-- adds an alpha bar to the picker.
 	owner.AddColorpicker = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
@@ -3501,12 +2988,10 @@ local function containerAPI(owner, W, holder, tab, section)
 		local R = buildRow(W, ctx, o, "Colorpicker", {
 			Click = true,
 			OnClick = function() openPicker() end,
-			-- The swatch tilts and grows a little on hover
 			OnHover = function(on)
 				if sw then tw(sw, 0.3, { Rotation = on and -8 or 0, Size = UDim2.fromOffset(on and 32 or 30, on and 32 or 30) }, BACK) end
 			end,
 		})
-		-- Swatch (.cp-swatch): 34px with a 2px border, the colour over a checker
 		local hold = R.Right(34, 34)
 		sw = frame(hold, { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(30, 30) })
 		corner(sw, 9)
@@ -3515,7 +3000,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		corner(swClip, 9)
 		checker(swClip, 32, 32)
 		local swC = frame(swClip, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0 })
-
 		obj = register(id, textApi(R, {
 			Type = "Colorpicker",
 			Value = toColor(o.Default) or hex("#ff8fcf"),
@@ -3534,8 +3018,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		end)
 		obj.SetValue = obj.SetValueRGB
 		paintSwatch()
-
-		-- The picker dialog
 		openPicker = function()
 			if R.Locked then return end
 			local hh, s, v = obj.Value:ToHSV()
@@ -3546,11 +3028,9 @@ local function containerAPI(owner, W, holder, tab, section)
 			local ch = 20 + 24 + 14 + 150 + 12 + 12 + (hasA and 24 or 0) + 14 + 28 + 12 + 32 + 18 + 38 + 20
 			W._openDialog(cw, ch, function(card)
 				local y = 20
-				local updateRef = nil -- update(), defined further down
+				local updateRef = nil
 				label(card, { Position = UDim2.fromOffset(20, y), Size = UDim2.new(1, -40, 0, 24), Text = R.Title, FontFace = F_HEAD, TextSize = 19, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
 				y = y + 24 + 14
-
-				-- Saturation and value square: the hue, white from the left, black from the bottom
 				local sv = button(card, { Position = UDim2.fromOffset(20, y), Size = UDim2.fromOffset(inner, 150), BackgroundTransparency = 0 })
 				corner(sv, 12)
 				local wl = frame(sv, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0, BackgroundColor3 = WHITE })
@@ -3565,8 +3045,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				local svIn = frame(svDot, { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), BackgroundTransparency = 0 })
 				corner(svIn, UDim.new(0.5, 0))
 				y = y + 150 + 12
-
-				-- Bars: a 12px pill with an 18px dot
 				local function bar(yy)
 					local b = button(card, { Position = UDim2.fromOffset(20, yy), Size = UDim2.fromOffset(inner, 12) })
 					local dot = frame(b, { AnchorPoint = C, Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 0, BackgroundColor3 = WHITE, ZIndex = 3 })
@@ -3583,7 +3061,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				for i = 0, 6 do stops[#stops + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i % 6) / 6, 1, 1)) end
 				make("UIGradient", { Color = ColorSequence.new(stops), Parent = hueBg })
 				y = y + 12
-
 				local alpha, alphaDot, alphaG = nil, nil, nil
 				if hasA then
 					y = y + 12
@@ -3598,8 +3075,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					y = y + 12
 				end
 				y = y + 14
-
-				-- Presets: 8 squares, up to 28px
 				local pz = math.min(28, (inner - 7 * 6) / 8)
 				for i, hx in ipairs(CP_PRESETS) do
 					local p = button(card, { Position = UDim2.fromOffset(20 + (i - 1) * (pz + 6) + 2, y + 2), Size = UDim2.fromOffset(pz - 4, pz - 4), BackgroundTransparency = 0, BackgroundColor3 = hex(hx) })
@@ -3617,8 +3092,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					end)
 				end
 				y = y + 28 + 12
-
-				-- Old and new preview over a checker
 				local prev = frame(card, { Position = UDim2.fromOffset(21, y + 1), Size = UDim2.fromOffset(54, 30) })
 				stroke(prev, "strokeStrong", "strokeStrongA", 1)
 				corner(prev, 10)
@@ -3627,8 +3100,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				checker(pClip, 54, 30)
 				frame(pClip, { Size = UDim2.fromScale(0.5, 1), BackgroundTransparency = obj.Transparency or 0, BackgroundColor3 = obj.Value })
 				local neu = frame(pClip, { Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(0.5, 1), BackgroundTransparency = 0 })
-
-				-- Hex field and the alpha % field
 				local function field(x, w)
 					local f = box(card, "input", { Position = UDim2.fromOffset(x + 1, y + 1), Size = UDim2.fromOffset(w - 2, 30) })
 					corner(f, 10)
@@ -3666,7 +3137,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					aIn = tb
 				end
 				y = y + 32 + 18
-
 				local muted = false
 				local function update(skipHex)
 					local col = Color3.fromHSV(hh, s, v)
@@ -3689,7 +3159,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					end
 				end
 				updateRef = update
-				-- Drag on the square and the bars, with the mouse or a finger
 				local function area(o2, fn)
 					local sx, sy = 0, 0
 					local function at(px, py)
@@ -3729,7 +3198,6 @@ local function containerAPI(owner, W, holder, tab, section)
 					end)
 				end
 				update()
-
 				local bw = (inner - 8) / 2
 				W._dialogButton(card, 20, y, bw, "primary", "Done", function()
 					W._closeDialog()
@@ -3741,9 +3209,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		R.Finish()
 		return obj
 	end)
-
-	-- Tab:AddThemePicker(id, { Title, Description, Icon, Callback }): a 3x2 grid of theme
-	-- cards, each a tiny window in that theme's colours. A click calls Mochi:SetTheme.
 	owner.AddThemePicker = method(owner, function(id, o)
 		if type(id) == "table" and o == nil then id, o = nil, id end
 		o = o or {}
@@ -3751,8 +3216,6 @@ local function containerAPI(owner, W, holder, tab, section)
 		local rows = math.ceil(#Mochi.Themes / 3)
 		local below = R.Below(rows * 93 + (rows - 1) * 8)
 		make("UIGridLayout", {
-			-- 1px of slack per card: rounding to whole pixels can't push the third one
-			-- onto a new row, and FillDirectionMaxCells keeps 3 per row
 			CellSize = UDim2.new(1 / 3, -16 / 3 - 1, 0, 93),
 			FillDirectionMaxCells = 3,
 			CellPadding = UDim2.fromOffset(8, 8),
@@ -3764,12 +3227,10 @@ local function containerAPI(owner, W, holder, tab, section)
 		for i, name in ipairs(Mochi.Themes) do
 			local p = Mochi.ThemePreviews[name]
 			local cell = frame(below, { Name = name, LayoutOrder = i })
-			-- Card (.th-card): 2px border, input background. The cell holds it so it can lift.
 			local card = button(cell, { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 0 })
 			paint(card, "BackgroundColor3", "input")
 			corner(card, 11)
 			local cs = stroke(card, "stroke", "strokeA", 2)
-			-- The mini window (.th-mini): sidebar with three bars, body with three rows
 			local mini = frame(card, { Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, 54), BackgroundTransparency = 0, BackgroundColor3 = hex(p.bg) })
 			corner(mini, 9)
 			make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), Parent = mini })
@@ -3798,7 +3259,6 @@ local function containerAPI(owner, W, holder, tab, section)
 				end
 			end
 			label(card, { Position = UDim2.fromOffset(0, 66), Size = UDim2.new(1, 0, 0, 15), Text = name, FontFace = F_BODY_X, TextSize = 12 })
-			-- Check bubble (.th-check) at the top right, pops in on the active card
 			local check = box(card, WHITE, { AnchorPoint = C, Position = UDim2.new(1, -1, 0, 1), Size = UDim2.fromOffset(20, 20), ZIndex = 2 })
 			corner(check, UDim.new(0.5, 0))
 			gradient(check, "acc1", "acc2")
@@ -3830,7 +3290,6 @@ local function containerAPI(owner, W, holder, tab, section)
 			card.Activated:Connect(function() obj.SetValue(name) end)
 			cards[name] = c
 		end
-
 		obj = register(id, { Type = "Theme", Title = R.Title, Value = Mochi.Theme, Callback = o.Callback })
 		obj.SetValue = method(obj, function(name) Mochi.SetTheme(name) end)
 		local function drawCards(name, animate)
@@ -3852,18 +3311,11 @@ local function containerAPI(owner, W, holder, tab, section)
 	end)
 	return owner
 end
-
-------------------------------------------------------------------------
--- Window (mochi.js Mochi.CreateWindow, mochi.css .mw)
-------------------------------------------------------------------------
-
 local SIDE_W, SIDE_W_MIN = 184, 62
-local TOP_H = 55 -- top bar: 2 padding, 43 tall row, 10 padding
-local MIN_W, MIN_H = 340, 320 -- smallest size when placing on a small screen
-local GRIP_MIN_W, GRIP_MIN_H = 380, 340 -- smallest size with the resize grip
+local TOP_H = 55
+local MIN_W, MIN_H = 340, 320
+local GRIP_MIN_W, GRIP_MIN_H = 380, 340
 local AUTO_COLLAPSE_W = 560
-
--- Enum.KeyCode from an EnumItem or a name like "LeftControl"
 local function toKeyCode(v, fallback)
 	if typeof(v) == "EnumItem" then return v end
 	if type(v) == "string" then
@@ -3872,27 +3324,21 @@ local function toKeyCode(v, fallback)
 	end
 	return fallback
 end
-
 local function firstLetter(s)
 	local ok, c = pcall(function() return utf8.char(utf8.codepoint(s, 1)) end)
 	if ok and c then return string.upper(c) end
 	return "?"
 end
-
--- Size option: UDim2.fromOffset(w, h) or { w, h }
--- Save folder for a hub title: letters, numbers, _ and - only ("Mochi Hub" -> "MochiHub")
 local function saveDir(title)
 	local dir = tostring(title or "Mochi Hub"):gsub("[^%w_%-]", "")
 	if dir == "" then dir = "MochiHub" end
 	return dir
 end
-
 local function sizeOf(v, dw, dh)
 	if typeof(v) == "UDim2" then return v.X.Offset, v.Y.Offset end
 	if type(v) == "table" then return tonumber(v[1]) or dw, tonumber(v[2]) or dh end
 	return dw, dh
 end
-
 function Mochi.CreateWindow(self, o)
 	o = args(self, o, Mochi)
 	local lp = Players.LocalPlayer
@@ -3907,12 +3353,10 @@ function Mochi.CreateWindow(self, o)
 		UserName = tostring(user.Name or (lp and lp.DisplayName) or "Player"),
 		Handle = tostring(user.Handle or (lp and ("@" .. lp.Name)) or "@player"),
 		Badge = user.Badge,
-		-- Whose headshot the avatar shows: User.UserId, or the local player
 		UserId = user.Avatar ~= false and tonumber(user.UserId or (lp and lp.UserId)) or nil,
 	}
 	opt.Badge = opt.Badge and tostring(opt.Badge) or ""
 	local W0, H0 = sizeOf(o.Size, 700, 500)
-	-- The theme saved in <Title>/theme.txt (the last one picked) wins over the Theme option
 	local dir = saveDir(opt.Title)
 	local savedTheme = trim(fileRead(dir .. "/theme.txt") or "")
 	if THEMES[savedTheme] then
@@ -3920,15 +3364,12 @@ function Mochi.CreateWindow(self, o)
 	elseif THEMES[o.Theme] then
 		Mochi.SetTheme(o.Theme)
 	end
-
-	-- The font saved in <Title>/font.txt wins over the Font option
 	local savedFont = trim(fileRead(dir .. "/font.txt") or "")
 	if FONT_SETS[savedFont] then
 		Mochi.SetFont(savedFont)
 	elseif FONT_SETS[o.Font] then
 		Mochi.SetFont(o.Font)
 	end
-
 	local gui = getGui()
 	local W = {
 		Title = opt.Title,
@@ -3941,14 +3382,13 @@ function Mochi.CreateWindow(self, o)
 		Transparent = false,
 		MinimizeKey = opt.MinimizeKey,
 		Options = Mochi.Options,
-		_dir = dir, -- save folder
-		_index = {}, -- search entries, one per titled element
+		_dir = dir,
+		_index = {},
 		_searching = false,
 		_keybinds = {},
-		_listening = nil, -- set while a keybind waits for a key
+		_listening = nil,
 	}
 	Mochi.Windows[#Mochi.Windows + 1] = W
-	-- Every theme change is saved for next time
 	themeListeners[#themeListeners + 1] = function(name)
 		if not W.Destroyed then fileWrite(dir .. "/theme.txt", name) end
 	end
@@ -3960,24 +3400,15 @@ function Mochi.CreateWindow(self, o)
 		wconns[#wconns + 1] = c
 		return track(c)
 	end
-	-- W.Method(x) and W:Method(x) both work
 	local function arg1(a, b)
 		if a == W then return b end
 		return a
 	end
-	function W.ClosePopup() end -- replaced by the popup code under "Popups" below
-
-	---------------- Frame ----------------
-	-- holder: placed in screen pixels, with the screen-size UIScale.
-	-- body: the whole window, with its own UIScale for the open and minimize animations
-	-- (scaled from the top centre, like transform-origin 50% 0).
+	function W.ClosePopup() end
 	local holder = frame(gui, { Name = "MochiWindow", ZIndex = 10 })
 	local winScale = make("UIScale", { Parent = holder })
 	local body = frame(holder, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(1, 1) })
 	local animScale = make("UIScale", { Parent = body })
-
-	-- A small, tight shadow in plain black (the theme's tinted one read as a glow): 40%
-	-- at the edge fading out over 12px, 4px down. Plus a 1px dark edge.
 	local WIN_SHADOW = { 22, 6, 4, 0.12, 4, BLACK }
 	local shadows = softShadow(body, table.unpack(WIN_SHADOW))
 	local edge = box(body, "edge", { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 2, 1, 2) }, "edgeA")
@@ -3985,31 +3416,16 @@ function Mochi.CreateWindow(self, o)
 	local shell = box(body, "bg", { Size = UDim2.fromScale(1, 1) })
 	corner(shell, 22)
 	local shellStroke = stroke(shell, "strokeStrong", "strokeStrongA", 1)
-
-	-- Background behind the pages (Window:SetBackground). It all sits in one
-	-- CanvasGroup, which clips it to the rounded corner and draws it as one picture.
-	-- Roblox only redraws that picture when the theme, the style or the window size
-	-- changes, so a busy background costs nothing while the hub is open. Nothing moves.
-	--   Grid      a faint line grid fading in towards the top right, over a tint
-	--   Ribbons   three soft diagonal bands of light
-	--   Sparkles  scattered dots and a few twinkles over a faint tint
-	--   Duo       acc1 tint from the top left, acc2 from the bottom right
-	--   Soft      a plain accent tint from the top right
-	--   Plain     just the background colour
-	-- The sidebar covers the left of the window, so the shapes sit further right.
 	local glowGroup = make("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = body })
 	corner(glowGroup, 22)
 	local bgStyles = {}
-	do -- its helpers are scoped here: the window function is near Luau's 200-local limit
-	-- Light themes need a stronger tint to show on a pale background
+	do
 	local function strength(T) return T.light and 1.4 or 1 end
 	local function layer(name)
 		local f = frame(glowGroup, { Name = name, Size = UDim2.fromScale(1, 1), Visible = false })
 		bgStyles[name] = f
 		return f
 	end
-	-- Opacities for n stacked layers that add up to a straight fade from peak in the
-	-- middle to nothing at the edge, cached per peak
 	local fadeCache = {}
 	local function stackAlphas(n, peakA, T)
 		local p = math.min(peakA * strength(T), 0.6)
@@ -4021,8 +3437,6 @@ function Mochi.CreateWindow(self, o)
 		end
 		return a
 	end
-	-- A full-size tint: a white frame coloured by a UIGradient and faded by its
-	-- Transparency. stops are { position, opacity } pairs.
 	local function kp(t, v) return NumberSequenceKeypoint.new(t, v) end
 	local function tint(parent, rot, c1, c2, stops)
 		local f = box(parent, WHITE, { Size = UDim2.fromScale(1, 1) })
@@ -4035,11 +3449,6 @@ function Mochi.CreateWindow(self, o)
 		end)
 		return f
 	end
-	-- Rotation -45 runs from the bottom left to the top right, 45 from the top left
-	-- to the bottom right, 90 from top to bottom
-
-	-- Ribbons: each band is n stacked strips (soft top and bottom edges), faded out
-	-- at both ends along its length
 	local rib = layer("Ribbons")
 	tint(rib, -45, "glow", nil, { { 0, 0 }, { 0.5, 0 }, { 1, 0.07 } })
 	local bands = frame(rib, { AnchorPoint = C, Position = UDim2.fromScale(0.64, 0.42), Size = UDim2.fromOffset(1500, 640), Rotation = -22 })
@@ -4057,8 +3466,6 @@ function Mochi.CreateWindow(self, o)
 	ribbon(-130, 170, "acc1", 0.17)
 	ribbon(0, 100, "acc2", 0.15)
 	ribbon(105, 64, "glow", 0.13)
-
-	-- Sparkles: the same dots every time (fixed seed), more towards the top right
 	local spk = layer("Sparkles")
 	tint(spk, -45, "glow", nil, { { 0, 0 }, { 0.45, 0 }, { 1, 0.08 } })
 	local rng = Random.new(1205)
@@ -4073,7 +3480,6 @@ function Mochi.CreateWindow(self, o)
 		end)
 		corner(d, FULL)
 	end
-	-- Twinkles: two crossed thin pills that fade out towards their tips
 	local function twinkle(x, y, len, color, a)
 		local t = frame(spk, { AnchorPoint = C, Position = UDim2.fromScale(x, y), Size = UDim2.fromOffset(len, len) })
 		for _, sz in ipairs({ UDim2.new(1, 0, 0, 2), UDim2.new(0, 2, 1, 0) }) do
@@ -4087,8 +3493,6 @@ function Mochi.CreateWindow(self, o)
 	twinkle(0.95, 0.42, 12, "acc2", 0.7)
 	twinkle(0.55, 0.08, 10, "text", 0.45)
 	twinkle(0.8, 0.7, 16, "acc1", 0.5)
-
-	-- Grid: lines in their own CanvasGroup, so one UIGradient fades the whole grid
 	local grd = layer("Grid")
 	tint(grd, -45, "glow", nil, { { 0, 0 }, { 0.4, 0 }, { 1, 0.12 } })
 	local lines = make("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = grd })
@@ -4102,21 +3506,14 @@ function Mochi.CreateWindow(self, o)
 	for i = 1, 42 do
 		box(lines, lineColor, { Position = UDim2.fromOffset(0, i * GRID), Size = UDim2.new(1, 0, 0, 1) }, lineAlpha)
 	end
-
-	-- Duo and Soft
 	tint(layer("Duo"), 45, "acc1", "acc2", { { 0, 0.12 }, { 0.5, 0 }, { 1, 0.12 } })
 	tint(layer("Soft"), -45, "glow", nil, { { 0, 0 }, { 0.45, 0 }, { 1, 0.14 } })
 	end
-
 	local content = frame(body, { Name = "Content", Size = UDim2.fromScale(1, 1) })
-
-	---------------- Sidebar ----------------
 	local side = box(content, "panel", { Name = "Sidebar", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, SIDE_W, 1, -16), ClipsDescendants = true })
 	corner(side, 16)
 	stroke(side, "stroke", "strokeA", 1)
 	local main = frame(content, { Name = "Main", Position = UDim2.fromOffset(8 + SIDE_W + 8, 8), Size = UDim2.new(1, -(SIDE_W + 24), 1, -16) })
-
-	-- Brand: bobbing mochi, title, subtitle pill. Padding 10 8 (sidebar) + 2 4 14 5.
 	local brand = frame(side, { Name = "Brand", Size = UDim2.new(1, 0, 0, 60) })
 	local brandM = newMascot(brand, 38, "normal")
 	brandM.Root.Position = UDim2.fromOffset(13, 12)
@@ -4149,11 +3546,6 @@ function Mochi.CreateWindow(self, o)
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 	end
-
-	-- User card at the bottom: avatar with the online dot, name, badge and handle.
-	-- The avatar is the player's Roblox headshot inside a 2px accent gradient ring,
-	-- on a soft accent tint. The first letter shows until the headshot loads, or for
-	-- good with User.Avatar = false.
 	local userCard = box(side, "el", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -8), Size = UDim2.new(1, -16, 0, 46) })
 	corner(userCard, 13)
 	local userStroke = stroke(userCard, "stroke", "strokeA", 1)
@@ -4214,12 +3606,9 @@ function Mochi.CreateWindow(self, o)
 	end
 	paintUserSub()
 	themeListeners[#themeListeners + 1] = paintUserSub
-
-	---------------- Top bar ----------------
 	local top = frame(main, { Name = "TopBar", Size = UDim2.new(1, 0, 0, TOP_H) })
 	local sideBtn = iconButton(top, "panel-left", 30, 15, 9)
 	sideBtn.Position = UDim2.fromOffset(2, 8)
-
 	local ctrls = box(top, "input", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 8), Size = UDim2.fromOffset(92, 32) })
 	corner(ctrls, 12)
 	stroke(ctrls, "stroke", "strokeA", 1)
@@ -4229,14 +3618,9 @@ function Mochi.CreateWindow(self, o)
 	maxBtn.Position = UDim2.fromOffset(32, 2)
 	local closeBtn = iconButton(ctrls, "x", 28, 15, 9, { bg = "bad", a = 0.18, fg = "bad" })
 	closeBtn.Position = UDim2.fromOffset(62, 2)
-
-	-- Search box. It widens to 220 with an accent ring while focused (search code is
-	-- after the tabs).
 	local search = box(top, "input", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -100, 0, 7), Size = UDim2.fromOffset(168, 34) })
 	corner(search, 11)
-	-- A faint border, a little stronger while typing
 	local searchStroke = stroke(search, "stroke", "strokeA", 1)
-	-- Clear X (.mw-search-x), shown while there's text
 	local searchX = button(search, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 0, Visible = false })
 	paint(searchX, "BackgroundColor3", "elActive")
 	corner(searchX, 6)
@@ -4258,12 +3642,9 @@ function Mochi.CreateWindow(self, o)
 	})
 	paint(searchBox, "TextColor3", "text")
 	paint(searchBox, "PlaceholderColor3", "faint")
-
-	-- Tab title and description
 	local head = frame(top, { Position = UDim2.fromOffset(42, 2), Size = UDim2.new(1, -(42 + 8 + 168 + 8 + 92), 0, 43) })
 	local tTitle = label(head, { Size = UDim2.new(1, 0, 0, 24), FontFace = F_HEAD, TextSize = 21, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
 	local tDesc = label(head, { Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 17), TextSize = 12, TextColor3 = "sub", TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
-	-- headIn: the new title rises 6px and fades in over 0.35s
 	function W._setHeader(title, desc)
 		desc = desc or ""
 		tTitle.Text = title or ""
@@ -4277,31 +3658,22 @@ function Mochi.CreateWindow(self, o)
 		tw(tTitle, 0.35, { Position = UDim2.fromOffset(0, y0), TextTransparency = 0 })
 		tw(tDesc, 0.35, { Position = UDim2.fromOffset(0, 26), TextTransparency = 0 })
 	end
-
 	local pages = frame(main, { Name = "Pages", Position = UDim2.fromOffset(0, TOP_H), Size = UDim2.new(1, 0, 1, -TOP_H) })
-
-	-- Resize grip, bottom right: a small faint corner mark
 	local grip = button(body, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(18, 18) })
 	local g1 = box(grip, "faint", { Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(2, 6) }, 0.5)
 	corner(g1, 1)
 	local g2 = box(grip, "faint", { Position = UDim2.fromOffset(6, 10), Size = UDim2.fromOffset(4, 2) }, 0.5)
 	corner(g2, 1)
-
-	-- Dialog overlay: tints the window, a click outside the card closes it
 	local overlay = button(body, { Name = "Overlay", Size = UDim2.fromScale(1, 1), Visible = false })
 	paint(overlay, "BackgroundColor3", "overlay")
 	corner(overlay, 22)
-
 	W._body, W._content, W._side, W._main, W._pages, W._top = body, content, side, main, pages, top
 	W._searchBox, W._search, W._head = searchBox, search, head
-
-	---------------- Placement and screen scale ----------------
 	local size = Vector2.new(W0, H0)
 	local moved = false
 	local function viewSize()
 		return gui.AbsoluteSize
 	end
-	-- 1 up to 1080p, then grows with the screen height
 	local function baseScale()
 		return math.max(1, viewSize().Y / 1080)
 	end
@@ -4312,8 +3684,6 @@ function Mochi.CreateWindow(self, o)
 	local function autoCollapse()
 		if size.X < AUTO_COLLAPSE_W and not W.Collapsed and W.SetCollapsed then W.SetCollapsed(true) end
 	end
-	-- Like place() in mochi.js: as big as asked, but no bigger than the screen minus 32.
-	-- Only when even the smallest size doesn't fit does the whole window shrink.
 	local function place()
 		local vs = viewSize()
 		if vs.X < 2 or vs.Y < 2 then return end
@@ -4331,10 +3701,7 @@ function Mochi.CreateWindow(self, o)
 		local s = winScale.Scale
 		return math.clamp(x, 80 - size.X * s, math.max(80 - size.X * s, vs.X - 80)), math.clamp(y, 0, math.max(0, vs.Y - 60))
 	end
-
-	---------------- Drag, maximize, resize ----------------
 	local dragFrom = nil
-	-- Presses on the top bar's buttons and search box are theirs, not a drag
 	local function onControl(input)
 		local p = pointerPos(input)
 		return isOver(sideBtn, p) or isOver(ctrls, p) or isOver(search, p)
@@ -4351,7 +3718,6 @@ function Mochi.CreateWindow(self, o)
 	end
 	dragger(brand, startDrag, moveDrag)
 	dragger(top, startDrag, moveDrag)
-
 	local restore = nil
 	local function maximizeFill()
 		local vs = viewSize()
@@ -4371,7 +3737,6 @@ function Mochi.CreateWindow(self, o)
 		W.Maximized = not W.Maximized
 		W.ClosePopup()
 	end
-	-- Double-click the top bar to maximize
 	local lastClick = 0
 	top.InputBegan:Connect(function(input)
 		if input.UserInputType ~= MB1 or onControl(input) then return end
@@ -4383,7 +3748,6 @@ function Mochi.CreateWindow(self, o)
 			lastClick = now
 		end
 	end)
-
 	local gripFrom = nil
 	dragger(grip, function()
 		if W.Maximized then return false end
@@ -4394,10 +3758,6 @@ function Mochi.CreateWindow(self, o)
 		applySize(math.max(GRIP_MIN_W, math.floor(gripFrom.X + d.X / s)), math.max(GRIP_MIN_H, math.floor(gripFrom.Y + d.Y / s)))
 		autoCollapse()
 	end)
-
-	---------------- Compact sidebar ----------------
-	-- The sidebar width animates 184 > 62 over 0.4s. Labels hide straight away, like
-	-- the CSS display:none, and the sidebar clips them while it grows back.
 	local collapseHooks = {}
 	W._collapseHooks = collapseHooks
 	function W.SetCollapsed(a, b)
@@ -4417,31 +3777,21 @@ function Mochi.CreateWindow(self, o)
 		W.ClosePopup()
 	end
 	sideBtn.Activated:Connect(function() W.SetCollapsed(not W.Collapsed) end)
-
-	---------------- Transparency ----------------
-	-- Lets a little of the game show through: window 80%, sidebar 70%
 	function W.SetTransparency(a, b)
 		local on = arg1(a, b) == true
 		W.Transparent = on
 		tw(shell, 0.25, { BackgroundTransparency = on and 0.2 or 0 })
 		tw(side, 0.25, { BackgroundTransparency = on and 0.3 or 0 })
 	end
-
 	W.Backgrounds = { "Plain", "Grid", "Ribbons", "Sparkles", "Duo", "Soft" }
 	function W.SetBackground(a, b)
 		local name = tostring(arg1(a, b) or "Plain")
-		-- an unknown name (like Aurora or Glow from an old config) falls back to Plain
 		if not bgStyles[name] then name = "Plain" end
 		W.Background = name
 		for k, f in pairs(bgStyles) do f.Visible = k == name end
 	end
 	W.SetBackground(opt.Background)
-
-	---------------- Show and hide ----------------
-	-- Fading every element of the window from Lua each frame lags on slow devices, so
-	-- the window fades with a cover frame in the background colour (one tween) and the
-	-- shell parts (shadow, edge, frame, border, glow) tween on their own.
-	local cover -- made last so it sits on top
+	local cover
 	local minTok, fullyShown, shellList = 0, false, nil
 	local function captureShell()
 		local list = {}
@@ -4460,12 +3810,6 @@ function Mochi.CreateWindow(self, o)
 			tw(e[1], t, { [e[2]] = 1 - (1 - e[3]) * a })
 		end
 	end
-
-	-- Minimize and restore animate a stand-in instead of the window: just the shadow,
-	-- edge and a shell in the background colour, which is what the window looks like
-	-- under the cover anyway. Scaling body makes Roblox resize all ~5000 elements in it
-	-- every frame, hidden ones too, which held a fast PC to about 40 fps. The stand-in
-	-- is 10 frames. The real window swaps in, unscaled, once it lands.
 	local ghost = frame(holder, { Name = "Ghost", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(1, 1), Visible = false })
 	local ghostScale = make("UIScale", { Parent = ghost })
 	local ghostParts = {}
@@ -4477,8 +3821,6 @@ function Mochi.CreateWindow(self, o)
 	corner(ghostShell, 22)
 	ghostParts[#ghostParts + 1] = { ghostShell, "BackgroundTransparency" }
 	ghostParts[#ghostParts + 1] = { stroke(ghostShell, "strokeStrong", "strokeStrongA", 1), "Transparency" }
-	-- Fades the stand-in to alpha a. Full alpha comes from the theme tokens each time,
-	-- so a theme change while minimized is picked up.
 	local function ghostFade(a, t, delay)
 		for _, e in ipairs(ghostParts) do
 			local entry = painted[e[1]]
@@ -4487,9 +3829,6 @@ function Mochi.CreateWindow(self, o)
 			tw(e[1], t, { [e[2]] = 1 - (1 - full) * a }, QUART, OUT, delay)
 		end
 	end
-
-	-- .is-min: the cover hides the content, then the stand-in shrinks towards the top
-	-- and fades out
 	local function hideWindow(after)
 		minTok = minTok + 1
 		local my = minTok
@@ -4515,21 +3854,17 @@ function Mochi.CreateWindow(self, o)
 			end)
 		end
 		if ghost.Visible or not body.Visible then
-			shrink() -- still restoring: shrink from where the stand-in is
+			shrink()
 		else
 			cover.Visible = true
 			tw(cover, 0.1, { BackgroundTransparency = 0 })
 			task.delay(0.1, shrink)
 		end
 	end
-
-	-- Coming back from minimized: the stand-in grows back with a little overshoot,
-	-- then the window takes its place under the cover and the cover fades away
 	local function restoreWindow(fromScale, fromY)
 		minTok = minTok + 1
 		local my = minTok
 		if holder.Visible and body.Visible and not ghost.Visible then
-			-- minimized and restored before the shrink started: just lift the cover
 			tw(cover, 0.15, { BackgroundTransparency = 1 })
 			task.delay(0.15, function()
 				if my ~= minTok then return end
@@ -4566,8 +3901,6 @@ function Mochi.CreateWindow(self, o)
 			end)
 		end)
 	end
-
-	-- Opening (plop keyframes). It plays once, so it scales the real window.
 	local function showWindow(fromScale, fromY, plop)
 		minTok = minTok + 1
 		local my = minTok
@@ -4583,7 +3916,6 @@ function Mochi.CreateWindow(self, o)
 		fadeShell(1, 0.12)
 		tw(cover, 0.12, { BackgroundTransparency = 0 })
 		if plop then
-			-- plop: 0.7 > 1.04 > 0.99 > 1 while rising 24px, overshooting by 4
 			seq(animScale, {
 				{ 0.315, { Scale = 1.04 }, QUART, OUT },
 				{ 0.175, { Scale = 0.99 }, SINE, INOUT },
@@ -4608,9 +3940,6 @@ function Mochi.CreateWindow(self, o)
 			end)
 		end)
 	end
-
-	---------------- Floating open button ----------------
-	-- Shows while minimized. Drag it anywhere, tap it to bring the window back.
 	local floatHolder = frame(gui, { Name = "MochiFloat", Size = UDim2.fromOffset(56, 56), Visible = false, ZIndex = 40 })
 	local floatScale = make("UIScale", { Parent = floatHolder })
 	local floatInner = frame(floatHolder, { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1) })
@@ -4618,7 +3947,6 @@ function Mochi.CreateWindow(self, o)
 	local floatBtn = button(floatInner, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0 })
 	paint(floatBtn, "BackgroundColor3", "bg")
 	corner(floatBtn, 19)
-	-- A plain 1px border, like the window's
 	stroke(floatBtn, "strokeStrong", "strokeStrongA", 1)
 	local floatM = newMascot(floatBtn, 36, "happy")
 	center(floatM.Root)
@@ -4632,7 +3960,6 @@ function Mochi.CreateWindow(self, o)
 		floatBob = nil
 		tw(floatM.Body, 0.2, { Rotation = 0 })
 	end)
-
 	local floatTok, floatPlaced = 0, false
 	local function showFloat()
 		floatTok = floatTok + 1
@@ -4657,7 +3984,6 @@ function Mochi.CreateWindow(self, o)
 			if my == floatTok then floatHolder.Visible = false end
 		end)
 	end
-
 	local fFrom, fMoved = nil, false
 	dragger(floatBtn, function()
 		fFrom = floatHolder.Position
@@ -4674,8 +4000,6 @@ function Mochi.CreateWindow(self, o)
 	end, function()
 		if not fMoved then W.Minimize(false) end
 	end)
-
-	---------------- Minimize ----------------
 	function W.Minimize(a, b)
 		local state = arg1(a, b)
 		if state == nil then state = not W.Minimized end
@@ -4693,9 +4017,6 @@ function Mochi.CreateWindow(self, o)
 	end
 	minBtn.Activated:Connect(function() W.Minimize(true) end)
 	maxBtn.Activated:Connect(function() W.Maximize() end)
-
-	-- Keys: a keybind that's listening gets the next key (Esc cancels). Otherwise
-	-- MinimizeKey toggles the window and keybinds fire, except while typing in a text box.
 	local KEYBOARD = Enum.UserInputType.Keyboard
 	wtrack(UserInputService.InputBegan:Connect(function(input)
 		if W.Destroyed or input.UserInputType ~= KEYBOARD then return end
@@ -4716,13 +4037,8 @@ function Mochi.CreateWindow(self, o)
 		local name = input.KeyCode.Name
 		for _, kb in ipairs(W._keybinds) do kb._up(name) end
 	end))
-
-	---------------- Popups (dropdown lists) ----------------
-	-- One popup at a time, owned by the window. It opens under its anchor, or above it
-	-- when there's no room below, and stays inside the window. A click outside, a page
-	-- scroll, a window drag, a tab switch or a dialog closes it.
 	local pop, popAnchor, popOnClose = nil, nil, nil
-	overlay.ZIndex = 3 -- dialogs above popups
+	overlay.ZIndex = 3
 	function W._popupAnchor() return popAnchor end
 	function W._size() return size end
 	function W.ClosePopup()
@@ -4732,14 +4048,10 @@ function Mochi.CreateWindow(self, o)
 		p:Destroy()
 		if f then f() end
 	end
-	-- W._openPopup(anchor, build, width, onClose). build(inner, P) fills the popup and
-	-- returns its content height. P.Resize(h) changes the height later. Opening the
-	-- same anchor again closes it.
 	function W._openPopup(anchor, build, width, onClose)
 		local same = popAnchor == anchor
 		W.ClosePopup()
 		if same then return end
-		-- Window coordinates in unscaled pixels
 		local k = body.AbsoluteSize.X / size.X
 		if k <= 0 then k = 1 end
 		local ax = (anchor.AbsolutePosition.X - body.AbsolutePosition.X) / k
@@ -4747,10 +4059,8 @@ function Mochi.CreateWindow(self, o)
 		local aw, ah = anchor.AbsoluteSize.X / k, anchor.AbsoluteSize.Y / k
 		local pw = math.max(width or 0, aw, 200)
 		local left = math.clamp(ax + aw - pw, 8, size.X - pw - 8)
-
 		local h = frame(body, { Name = "Popup", ZIndex = 2, Size = UDim2.fromOffset(pw, 40) })
 		pop, popAnchor, popOnClose = h, anchor, onClose
-		-- A button, so clicks inside don't fall through to the page
 		local card = button(h, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0 })
 		paint(card, "BackgroundColor3", "bg")
 		corner(card, 15)
@@ -4773,7 +4083,6 @@ function Mochi.CreateWindow(self, o)
 		local below = ay + ah + 6
 		up = below + ch + 12 > size.Y - 8 and ay > ch + 12 + 8
 		P.Resize(ch)
-		-- popIn: scale 0.9 and 6px up, fading in, from the corner next to the anchor
 		local sc = make("UIScale", { Scale = 0.9, Parent = h })
 		local list = capture(h)
 		applyAlpha(list, 0)
@@ -4784,7 +4093,6 @@ function Mochi.CreateWindow(self, o)
 		fadeTo(list, 1, 0.2)
 		return h
 	end
-	-- Click or tap outside the popup and its anchor closes it
 	wtrack(UserInputService.InputBegan:Connect(function(input)
 		if not pop then return end
 		local t = input.UserInputType
@@ -4793,10 +4101,7 @@ function Mochi.CreateWindow(self, o)
 		if isOver(pop, p) or (popAnchor and isOver(popAnchor, p)) then return end
 		W.ClosePopup()
 	end))
-
-	---------------- Dialogs ----------------
 	local dlgTok, dlgCard = 0, nil
-	-- Opens a cw x ch card on the overlay. fill(card) builds what's inside.
 	function W._openDialog(cw, ch, fill)
 		W.ClosePopup()
 		dlgTok = dlgTok + 1
@@ -4807,7 +4112,6 @@ function Mochi.CreateWindow(self, o)
 		dlgCard = h
 		local sc = make("UIScale", { Scale = 0.9, Parent = h })
 		softShadow(h, 20, 10, 14, 0.06, 4)
-		-- A button, so clicks on the card don't reach the overlay behind it
 		local card = button(h, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0 })
 		paint(card, "BackgroundColor3", "bg")
 		corner(card, 20)
@@ -4840,8 +4144,6 @@ function Mochi.CreateWindow(self, o)
 	overlay.Activated:Connect(function()
 		if dlgCard then W._closeDialog() end
 	end)
-
-	-- One dialog button (.dlg-btn): kind is "primary" (gradient), "danger" (red) or "normal"
 	function W._dialogButton(card, x, y, w, kind, title, onClick)
 		local bh = frame(card, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 38) })
 		local bb = button(bh, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0 })
@@ -4870,9 +4172,6 @@ function Mochi.CreateWindow(self, o)
 		bb.Activated:Connect(onClick)
 		return bb
 	end
-
-	-- Window:Dialog({ Title, Content, Mood, Buttons = { { Title, Style, Callback } } })
-	-- The first button is the primary one. Style = "Danger" makes a red button.
 	function W.Dialog(a, b)
 		local d = arg1(a, b) or {}
 		local title = tostring(d.Title or "")
@@ -4933,22 +4232,16 @@ function Mochi.CreateWindow(self, o)
 			end
 		end)
 	end
-
-	---------------- Close and destroy ----------------
 	function W.OnUnload(a, b)
 		local f = arg1(a, b)
 		if type(f) == "function" then unloadFns[#unloadFns + 1] = f end
 	end
-	-- Called when the GUI itself is removed (the script ran again): no animation, just
-	-- stop everything and run the OnUnload functions
 	function W._unloaded()
 		if W.Destroyed then return end
 		W.Destroyed = true
 		for _, c in ipairs(wconns) do c:Disconnect() end
 		for _, f in ipairs(unloadFns) do safeCall(f) end
 	end
-	-- Window:Destroy(true) closes without the "Unloaded" notification (the key system uses
-	-- it when the hub closes for a new key, which shows its own message).
 	function W.Destroy(a, b)
 		local quiet = a == true or b == true
 		if W.Destroyed then return end
@@ -4982,12 +4275,9 @@ function Mochi.CreateWindow(self, o)
 			},
 		})
 	end)
-
-	---------------- Intro splash ----------------
 	if opt.Intro then
 		local intro = box(body, "bg", { Name = "Intro", Size = UDim2.fromScale(1, 1), ClipsDescendants = true })
 		corner(intro, 22)
-		-- radial-gradient(circle at 50% 45%, glow, transparent 55%) at 18%
 		local ig = frame(intro, { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(500, 500) })
 		local IN = 6
 		local ia = radialAlphas(IN, 0.18)
@@ -4996,7 +4286,6 @@ function Mochi.CreateWindow(self, o)
 			local f = box(ig, "glow", { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(k, k) }, ia[j])
 			corner(f, FULL)
 		end
-		-- Mochi 92 wide, shadow 64x8, title, status line, loading bar (175 tall in all)
 		local col = frame(intro, { AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -40, 0, 175) })
 		local im = newMascot(col, 92, "happy")
 		im.Root.AnchorPoint = Vector2.new(0.5, 0)
@@ -5011,7 +4300,6 @@ function Mochi.CreateWindow(self, o)
 		local fill = box(bar, WHITE, { Size = UDim2.fromScale(0, 1) })
 		corner(fill, FULL)
 		gradient(fill, "acc1", "acc2")
-
 		dropIn(im, 0)
 		shadowIn(shScale, sh, 0)
 		task.delay(1.05, function()
@@ -5028,17 +4316,11 @@ function Mochi.CreateWindow(self, o)
 		end)
 		task.delay(2.5, function() intro:Destroy() end)
 	end
-
 	cover = box(body, "bg", { Name = "Cover", Size = UDim2.fromScale(1, 1), Visible = false })
 	corner(cover, 22)
-
-	---------------- Sidebar tabs and pages ----------------
-	-- Highlight pill (.mw-pill): soft accent gradient with an accent border. It slides
-	-- to the selected tab and sits under the tab buttons.
 	local pill = box(side, WHITE, { Name = "Pill", Position = UDim2.fromOffset(8, 60), Size = UDim2.new(1, -16, 0, 40) })
 	pill.BackgroundTransparency = 1
 	corner(pill, 12)
-	-- linear-gradient(90deg, acc1 at 15%, acc2 at 6%)
 	local pillGrad = gradient(pill, "acc1", "acc2", 0)
 	pillGrad.Transparency = NumberSequence.new(0.85, 0.94)
 	local pillStroke = stroke(pill, "acc1", 0.22, 1)
@@ -5050,7 +4332,6 @@ function Mochi.CreateWindow(self, o)
 		tw(pill, 0.2, { BackgroundTransparency = on and 0 or 1 })
 		paint(pillStroke, "Transparency", on and 0.78 or 1, 0.2)
 	end
-
 	local nav = make("ScrollingFrame", {
 		Name = "Nav",
 		Position = UDim2.fromOffset(8, 60),
@@ -5064,7 +4345,6 @@ function Mochi.CreateWindow(self, o)
 		Parent = side,
 	})
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = nav })
-	-- Bottom tabs (Bottom = true) sit above the user card, 6px under the list
 	local navBot = frame(side, { Name = "NavBottom", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -62), Size = UDim2.new(1, -16, 0, 0) })
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = navBot })
 	make("UIPadding", { PaddingTop = UDim.new(0, 6), Parent = navBot })
@@ -5073,9 +4353,6 @@ function Mochi.CreateWindow(self, o)
 		if nBottom == 0 then return 0 end
 		return 6 + nBottom * 40 + (nBottom - 1) * 2
 	end
-
-	-- Items in the nav list, in order, for working out where a tab sits before Roblox
-	-- has laid the list out
 	local navItems, navOrder = {}, 0
 	local function navAdd(o, h)
 		navOrder = navOrder + 1
@@ -5092,9 +4369,6 @@ function Mochi.CreateWindow(self, o)
 		end
 		return y
 	end
-
-	-- Moves the pill to the selected tab. Tabs are always 40 tall, so a tab's on-screen
-	-- height gives the scale, which keeps this right even mid-animation.
 	local function movePill(animate)
 		local t = W.Selected
 		if not t or W._searching then
@@ -5130,12 +4404,9 @@ function Mochi.CreateWindow(self, o)
 	collapseHooks[#collapseHooks + 1] = function()
 		task.delay(0.42, function() movePill(false) end)
 	end
-
-	-- Window:AddTabGroup(label): small uppercase label above a group of tabs. In compact
-	-- mode it turns into a thin line.
 	function W.AddTabGroup(a, b)
 		local text = tostring(arg1(a, b) or "")
-		local first = #navItems == 0 -- :first-child gets less space on top
+		local first = #navItems == 0
 		local normalH = first and 22 or 32
 		local g = frame(nav, { Name = "Group", Size = UDim2.new(1, 0, 0, W.Collapsed and 17 or normalH) })
 		local lbl = label(g, {
@@ -5158,9 +4429,6 @@ function Mochi.CreateWindow(self, o)
 			g.Size = UDim2.new(1, 0, 0, v and 17 or normalH)
 		end
 	end
-
-	-- Page enter (pageIn): the page slides up 12px while a cover in the background
-	-- colour fades away, so the page looks like it fades in with one tween
 	pages.ClipsDescendants = true
 	local pageCover = box(pages, "bg", { Name = "PageCover", Size = UDim2.fromScale(1, 1), ZIndex = 5, Visible = false })
 	local enterTok = 0
@@ -5176,8 +4444,6 @@ function Mochi.CreateWindow(self, o)
 			if my == enterTok then pageCover.Visible = false end
 		end)
 	end
-
-	-- Window:AddTab({ Title, Icon, Description, Bottom }) -> Tab
 	function W.AddTab(a, b)
 		local d = arg1(a, b) or {}
 		local tab = {
@@ -5190,8 +4456,6 @@ function Mochi.CreateWindow(self, o)
 		local btn = button(tab.Bottom and navBot or nav, { Name = tab.Title, Size = UDim2.new(1, 0, 0, 40) })
 		paint(btn, "BackgroundColor3", "elHover")
 		corner(btn, 12)
-
-		-- Icon chip (28x28). In compact mode it moves to the middle (x 9 instead of 7).
 		local chipBox = frame(btn, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, W.Collapsed and 9 or 7, 0.5, 0), Size = UDim2.fromOffset(28, 28) })
 		local chip = box(chipBox, WHITE, { Size = UDim2.fromScale(1, 1) })
 		chip.BackgroundTransparency = 1
@@ -5200,7 +4464,6 @@ function Mochi.CreateWindow(self, o)
 		local icOut = Icon(chip, tab.Icon, 16, "sub")
 		center(icOut.Frame)
 		local icFill, popScale = nil, nil
-
 		local lbl = label(btn, {
 			Position = UDim2.fromOffset(45, 0),
 			Size = UDim2.new(1, -52, 1, 0),
@@ -5211,8 +4474,6 @@ function Mochi.CreateWindow(self, o)
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Visible = not W.Collapsed,
 		})
-
-		-- Active: gradient chip tilted -7deg, white filled icon that pops, text colour label
 		local function setActive(on)
 			tab.Active = on
 			btn.BackgroundTransparency = 1
@@ -5235,8 +4496,6 @@ function Mochi.CreateWindow(self, o)
 				if icFill then icFill.Frame.Visible = false end
 			end
 		end
-
-		-- Hover (not when active): el-hover at 75% and text-coloured label and icon
 		onHover(btn, function()
 			if tab.Active then return end
 			tw(btn, 0.2, { BackgroundTransparency = 0.25 })
@@ -5248,7 +4507,6 @@ function Mochi.CreateWindow(self, o)
 			paint(lbl, "TextColor3", "sub", 0.2)
 			icOut.SetColor("sub", 0.2)
 		end)
-
 		local page = make("ScrollingFrame", {
 			Name = tab.Title,
 			Size = UDim2.fromScale(1, 1),
@@ -5256,7 +4514,6 @@ function Mochi.CreateWindow(self, o)
 			BorderSizePixel = 0,
 			ScrollBarThickness = 3,
 			ScrollBarImageTransparency = 0,
-			-- the cards get narrower when the bar shows, so they never sit under it
 			VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
 			CanvasSize = UDim2.new(),
 			AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -5269,14 +4526,12 @@ function Mochi.CreateWindow(self, o)
 		make("UIPadding", {
 			PaddingTop = UDim.new(0, 2),
 			PaddingLeft = UDim.new(0, 2),
-			PaddingRight = UDim.new(0, 10), -- gap between the cards and the scrollbar
+			PaddingRight = UDim.new(0, 10),
 			PaddingBottom = UDim.new(0, 16),
 			Parent = page,
 		})
 		make("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
 		page:GetPropertyChangedSignal("CanvasPosition"):Connect(function() W.ClosePopup() end)
-
-		-- Elements go straight on the tab, or in a section: Tab:AddSection(title)
 		tab._W = W
 		containerAPI(tab, W, page, tab, nil)
 		tab.AddSection = method(tab, function(title)
@@ -5288,7 +4543,6 @@ function Mochi.CreateWindow(self, o)
 			local sec = { Title = title }
 			return containerAPI(sec, W, group, tab, title)
 		end)
-
 		tab._btn, tab._page, tab._setActive = btn, page, setActive
 		W.Tabs[#W.Tabs + 1] = tab
 		if tab.Bottom then
@@ -5308,8 +4562,6 @@ function Mochi.CreateWindow(self, o)
 		if not W.Selected then W.SelectTab(tab) end
 		return tab
 	end
-
-	-- Window:SelectTab(n or tab). n counts from 1 in the order the tabs were added.
 	function W.SelectTab(a, b)
 		local t = arg1(a, b)
 		if type(t) == "number" then t = W.Tabs[t] end
@@ -5328,10 +4580,6 @@ function Mochi.CreateWindow(self, o)
 		W.Selected = t
 		movePill(not first)
 	end
-
-	---------------- Search ----------------
-	-- Typing lists matching elements from every tab on a results page. Picking one
-	-- jumps to its tab, scrolls it to the middle and flashes its border.
 	local results = make("ScrollingFrame", {
 		Name = "Results",
 		Size = UDim2.fromScale(1, 1),
@@ -5354,8 +4602,6 @@ function Mochi.CreateWindow(self, o)
 		Parent = results,
 	})
 	make("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder, Parent = results })
-
-	-- No matches (.sr-empty): worried mascot, title and a line of text
 	local empty = frame(results, { Name = "Empty", Size = UDim2.new(1, 0, 0, 208), Visible = false })
 	local emptyM = newMascot(empty, 64, "worried")
 	emptyM.Root.AnchorPoint = Vector2.new(0.5, 0)
@@ -5369,17 +4615,13 @@ function Mochi.CreateWindow(self, o)
 		TextYAlignment = TOP,
 		TextWrapped = true,
 	})
-
-	-- Title with the match in the accent colour (<mark>)
 	local function highlight(text, q, c)
 		local i = string.find(string.lower(text), q, 1, true)
 		if not i then return esc(text) end
 		local j = i + #q - 1
 		return esc(text:sub(1, i - 1)) .. '<font color="#' .. c:ToHex() .. '">' .. esc(text:sub(i, j)) .. "</font>" .. esc(text:sub(j + 1))
 	end
-
-	local pick -- set below
-	-- One result button per index entry, made the first time it matches
+	local pick
 	local function srFor(it)
 		if it._sr then return it._sr end
 		local slot = frame(results, { Name = it.title, Size = UDim2.new(1, 0, 0, 50) })
@@ -5391,7 +4633,6 @@ function Mochi.CreateWindow(self, o)
 		local chip = box(b, "acc1", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(30, 30) }, 0.15)
 		corner(chip, 10)
 		center(Icon(chip, it.icon or it.tab.Icon, 17, "acc1").Frame)
-		-- Type pill on the right (.sr-type)
 		local pw = measure(it.type, F_BODY_X, 10.5).X + 16
 		local tp = box(b, "input", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(pw, 19) })
 		corner(tp, 10)
@@ -5416,7 +4657,6 @@ function Mochi.CreateWindow(self, o)
 			TextXAlignment = LEFT,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
-		-- Hover: accent border and a 3px nudge right
 		onHover(b, function()
 			paint(s, "Color", "acc1", 0.15)
 			paint(s, "Transparency", 0, 0.15)
@@ -5430,14 +4670,12 @@ function Mochi.CreateWindow(self, o)
 		it._sr = { slot = slot, title = title }
 		return it._sr
 	end
-
-	local muted = false -- set while clearSearch empties the box
-	local shown = {} -- entries listed right now
+	local muted = false
+	local shown = {}
 	local function setX(on)
 		searchX.Visible = on
 		searchBox.Size = UDim2.new(1, on and -66 or -41, 1, 0)
 	end
-
 	local function clearSearch()
 		muted = true
 		searchBox.Text = ""
@@ -5452,7 +4690,6 @@ function Mochi.CreateWindow(self, o)
 		movePill(false)
 	end
 	W._clearSearch = clearSearch
-
 	local function runSearch()
 		if muted then return end
 		local raw = searchBox.Text
@@ -5489,17 +4726,14 @@ function Mochi.CreateWindow(self, o)
 			paint(sr.title, "Text", function(T) return highlight(it.title, q, T.acc1) end)
 		end
 	end
-
-	-- Opens the result's tab, scrolls the element to the middle and flashes it
 	pick = function(it)
 		clearSearch()
 		W.SelectTab(it.tab)
 		task.spawn(function()
-			RunService.Heartbeat:Wait() -- let the page lay out first
+			RunService.Heartbeat:Wait()
 			if W.Destroyed then return end
 			local page = it.tab._page
 			local slot = it.R._slot
-			-- CanvasPosition is in unscaled pixels, so divide by the GUI scale (tabs are 40 tall)
 			local k = it.tab._btn.AbsoluteSize.Y / 40
 			if k <= 0 then k = 1 end
 			local delta = (slot.AbsolutePosition.Y + slot.AbsoluteSize.Y / 2) - (page.AbsolutePosition.Y + page.AbsoluteSize.Y / 2)
@@ -5509,8 +4743,6 @@ function Mochi.CreateWindow(self, o)
 			it.R.Flash()
 		end)
 	end
-
-	-- Focus look: 168 to 220 wide, a slightly stronger border and the icon in text colour
 	local function focusLook(on)
 		local w = on and 220 or 168
 		tw(search, 0.35, { Size = UDim2.fromOffset(w, 34) }, BACK)
@@ -5520,12 +4752,10 @@ function Mochi.CreateWindow(self, o)
 	end
 	searchBox:GetPropertyChangedSignal("Text"):Connect(runSearch)
 	searchBox.Focused:Connect(function() focusLook(true) end)
-	-- Enter opens the first result
 	searchBox.FocusLost:Connect(function(enter)
 		focusLook(false)
 		if enter and W._searching and shown[1] then pick(shown[1]) end
 	end)
-	-- Esc clears
 	wtrack(UserInputService.InputBegan:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.Escape and searchBox:IsFocused() then
 			clearSearch()
@@ -5533,8 +4763,6 @@ function Mochi.CreateWindow(self, o)
 		end
 	end))
 	searchX.Activated:Connect(clearSearch)
-
-	---------------- Open ----------------
 	place()
 	wtrack(gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		if W.Destroyed then return end
@@ -5558,32 +4786,22 @@ function Mochi.CreateWindow(self, o)
 	showWindow(0.7, 24, true)
 	return W
 end
-
-------------------------------------------------------------------------
--- InterfaceManager: live session info and the interface settings (mochi.js)
-------------------------------------------------------------------------
-
--- M:Fn(tab) and M.Fn(tab) both work
 local function managerArg(M, a, b)
 	if a == M then return b end
 	return a
 end
-
 local function two(n)
 	return string.format("%02d", n)
 end
--- 75 -> "1:15", 3725 -> "1:02:05"
 local function clockText(s)
 	s = math.max(0, math.floor(s))
 	local head = s >= 3600 and (math.floor(s / 3600) .. ":" .. two(math.floor(s / 60) % 60)) or tostring(math.floor(s / 60))
 	return head .. ":" .. two(s % 60)
 end
--- 7500 -> "2h 05m"
 local function hmText(s)
 	s = math.max(0, math.floor(s))
 	return math.floor(s / 3600) .. "h " .. two(math.floor(s / 60) % 60) .. "m"
 end
-
 local function pingMs()
 	local lp = Players.LocalPlayer
 	local ok, v = pcall(function() return lp:GetNetworkPing() end)
@@ -5594,17 +4812,8 @@ local function pingMs()
 	if ok and type(v) == "number" then return math.floor(v + 0.5) end
 	return nil
 end
-
 local InterfaceManager = {}
 Mochi.InterfaceManager = InterfaceManager
-
--- InterfaceManager:BuildInfoSection(tab, { Key = { Premium, ExpiresIn } }): a Session
--- section with session time, players, ping, FPS, server uptime and either the key's
--- time left (when Key is given) or the executor's name. Works in every game. Call it
--- first so it sits at the top of Settings.
--- Key from the key system (the Key a built game script's hub gets) also adds a "Get a new
--- key" button under the stats: it asks first, then Key.GetNewKey() closes the hub (this
--- window, through Key.OnStop) and opens the key screen for a new key.
 function InterfaceManager.BuildInfoSection(a, b, c)
 	local tab, o = a, b
 	if a == InterfaceManager then tab, o = b, c end
@@ -5612,7 +4821,6 @@ function InterfaceManager.BuildInfoSection(a, b, c)
 	local W = tab._W
 	local sec = tab:AddSection("Session")
 	local t0 = os.clock()
-	-- Key time left: Lifetime for premium, a countdown for a free key
 	local keyLeft = nil
 	if type(o.Key) == "table" then
 		if o.Key.Premium then
@@ -5648,9 +4856,7 @@ function InterfaceManager.BuildInfoSection(a, b, c)
 			{ Title = "Server up", Value = hmText(workspace.DistributedGameTime), Icon = "hourglass" },
 		},
 	})
-	-- "Get a new key", right under Key left, when the hub runs through the key system
 	if type(o.Key) == "table" and type(o.Key.GetNewKey) == "function" and not o.Key.Premium then
-		-- The key system closes this window when the hub stops for a new key
 		if type(o.Key.OnStop) == "function" then
 			o.Key.OnStop(function() if not W.Destroyed then W.Destroy(true) end end)
 		end
@@ -5672,7 +4878,6 @@ function InterfaceManager.BuildInfoSection(a, b, c)
 			end,
 		})
 	end
-	-- Frames counted per second, read once a second
 	local frames = 0
 	local fpsConn = RunService.RenderStepped:Connect(function() frames = frames + 1 end)
 	task.spawn(function()
@@ -5683,7 +4888,6 @@ function InterfaceManager.BuildInfoSection(a, b, c)
 			n = n + 1
 			local secs = os.clock() - t0
 			stats:Set("Session", clockText(secs), false)
-			-- Key.TimeLeft (from the key system) follows a key extended on the key page
 			if type(o.Key) == "table" and type(o.Key.TimeLeft) == "function" and not o.Key.Premium then
 				local ok, left = pcall(o.Key.TimeLeft)
 				if ok and tonumber(left) then stats:Set("Key left", keyText(tonumber(left)), false) end
@@ -5703,9 +4907,6 @@ function InterfaceManager.BuildInfoSection(a, b, c)
 	end)
 	return stats
 end
-
--- InterfaceManager:BuildInterfaceSection(tab): theme cards, Transparency, Compact
--- sidebar and the Minimize bind
 function InterfaceManager.BuildInterfaceSection(a, b)
 	local tab = managerArg(InterfaceManager, a, b)
 	local W = tab._W
@@ -5752,18 +4953,11 @@ function InterfaceManager.BuildInterfaceSection(a, b)
 	})
 	return sec
 end
-
-------------------------------------------------------------------------
--- SaveManager: configs as JSON files (Folder/configs/<name>.json)
-------------------------------------------------------------------------
-
 local HttpService = game:GetService("HttpService")
 local SaveManager = { Folder = nil, Ignore = {} }
 Mochi.SaveManager = SaveManager
--- The config section's own options never go in a config
 local CONFIG_OWN = { ConfigName = true, ConfigList = true }
 local THEME_SETTINGS = { "InterfaceTheme", "InterfaceFont", "Transparency", "Background", "CompactSidebar", "MenuKeybind" }
-
 local function cleanFolder(p)
 	p = tostring(p or ""):gsub("\\", "/"):gsub("^/+", ""):gsub("/+$", "")
 	return p
@@ -5776,23 +4970,15 @@ local function cfgName(name)
 	if name == "" or name:find("[/\\]") then return nil end
 	return name
 end
-
--- SaveManager:SetFolder("MochiHub/BloxFruits")
 function SaveManager.SetFolder(a, b)
 	SaveManager.Folder = cleanFolder(managerArg(SaveManager, a, b))
 end
-
--- SaveManager:SetIgnoreIndexes({ "SomeOption" }): options that never go in a config
 function SaveManager.SetIgnoreIndexes(a, b)
 	for _, id in ipairs(managerArg(SaveManager, a, b) or {}) do SaveManager.Ignore[id] = true end
 end
-
--- SaveManager:IgnoreThemeSettings(): leave the theme and interface settings out of configs
 function SaveManager.IgnoreThemeSettings()
 	for _, id in ipairs(THEME_SETTINGS) do SaveManager.Ignore[id] = true end
 end
-
--- One option as plain JSON data, by its Type
 local function packOption(obj)
 	local t = obj.Type
 	if t == "Toggle" or t == "Slider" or t == "Input" or t == "Segmented" or t == "Theme" then
@@ -5803,7 +4989,6 @@ local function packOption(obj)
 			for _, k in ipairs(obj.Values) do
 				if obj.Value[k] then list[#list + 1] = k end
 			end
-			-- Selected values that aren't in the list right now are kept too
 			for k, on in pairs(obj.Value) do
 				if on and not table.find(list, k) then list[#list + 1] = k end
 			end
@@ -5817,7 +5002,6 @@ local function packOption(obj)
 	end
 	return nil
 end
-
 local function unpackOption(obj, d)
 	if type(d) ~= "table" or d.type ~= obj.Type then return end
 	local t = d.type
@@ -5831,8 +5015,6 @@ local function unpackOption(obj, d)
 		obj:SetValue(d.value)
 	end
 end
-
--- SaveManager:Save(name) -> ok, error
 function SaveManager.Save(a, b)
 	local name = cfgName(managerArg(SaveManager, a, b))
 	if not name then return false, "Type a config name first." end
@@ -5849,8 +5031,6 @@ function SaveManager.Save(a, b)
 	if not fileWrite(cfgDir() .. "/" .. name .. ".json", json) then return false, "Couldn't write the file." end
 	return true
 end
-
--- SaveManager:Load(name) -> ok, error
 function SaveManager.Load(a, b)
 	local name = cfgName(managerArg(SaveManager, a, b))
 	if not name then return false, "Pick a config first." end
@@ -5864,14 +5044,10 @@ function SaveManager.Load(a, b)
 	end
 	return true
 end
-
--- SaveManager:Delete(name)
 function SaveManager.Delete(a, b)
 	local name = cfgName(managerArg(SaveManager, a, b))
 	if name then fileDelete(cfgDir() .. "/" .. name .. ".json") end
 end
-
--- SaveManager:List() -> config names, sorted
 function SaveManager.List()
 	local out = {}
 	if not X.listfiles then return out end
@@ -5884,18 +5060,14 @@ function SaveManager.List()
 	table.sort(out)
 	return out
 end
-
 function SaveManager.GetAutoload()
 	local n = trim(fileRead(cfgDir() .. "/autoload.txt") or "")
 	return n ~= "" and n or nil
 end
-
 function SaveManager.SetAutoload(a, b)
 	local name = cfgName(managerArg(SaveManager, a, b))
 	if name then fileWrite(cfgDir() .. "/autoload.txt", name) else fileDelete(cfgDir() .. "/autoload.txt") end
 end
-
--- SaveManager:LoadAutoloadConfig(): loads the autoload config, if there is one
 function SaveManager.LoadAutoloadConfig()
 	local name = SaveManager.GetAutoload()
 	if not name then return false end
@@ -5907,9 +5079,6 @@ function SaveManager.LoadAutoloadConfig()
 	end
 	return ok
 end
-
--- SaveManager:BuildConfigSection(tab): config name, config list, Create, Load, Delete,
--- Set as autoload and the autoload paragraph
 function SaveManager.BuildConfigSection(a, b)
 	local tab = managerArg(SaveManager, a, b)
 	local W = tab._W
@@ -5929,7 +5098,6 @@ function SaveManager.BuildConfigSection(a, b)
 	local function say(title, content, kind)
 		Mochi.Notify({ Title = title, Content = content, Type = kind, Duration = 3 })
 	end
-
 	sec:AddButton({
 		Title = "Create config",
 		Icon = "save",
@@ -6001,15 +5169,9 @@ function SaveManager.BuildConfigSection(a, b)
 	autoload = sec:AddParagraph({ Title = "Autoload", Content = autoText(), Type = "Info" })
 	return sec
 end
-
-------------------------------------------------------------------------
--- Internals for tests and tools. Not part of the public API.
-------------------------------------------------------------------------
-
 local ICON_NAMES = {}
 for k in pairs(ICONS) do ICON_NAMES[#ICON_NAMES + 1] = k end
 table.sort(ICON_NAMES)
-
 Mochi._internal = {
 	THEMES = THEMES, buildTheme = buildTheme, theme = function() return CUR end,
 	paint = paint, resolve = resolve, invA = invA, onTheme = function(f) themeListeners[#themeListeners + 1] = f end,
@@ -6025,6 +5187,5 @@ Mochi._internal = {
 	F_HEAD = F_HEAD, F_BODY = F_BODY, F_BODY_S = F_BODY_S, F_BODY_X = F_BODY_X,
 	mix = mix, amix = amix, hex = hex, WHITE = WHITE, BLACK = BLACK,
 }
-
 log("loaded version " .. Mochi.Version)
 return Mochi
