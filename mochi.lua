@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "1.2.1",
+	Version = "1.2.2",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#15111e", panel = "#1a1525", el = "#251f34", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -1299,7 +1299,9 @@ local function addScale(o, fit)
 	u.Scale = scaleFor(fit)
 	return u
 end
+local replaced = false
 local function cleanup()
+	replaced = true
 	Mochi.Unloaded = true
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 	conns = {}
@@ -1360,6 +1362,7 @@ local function layoutNotifs()
 	end
 end
 function Mochi.Notify(self, o)
+	if replaced then return { Close = function() end } end
 	o = args(self, o, Mochi)
 	local title = tostring(o.Title or "Mochi Hub")
 	local content = o.Content ~= nil and tostring(o.Content) or ""
