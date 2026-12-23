@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "1.2.2",
+	Version = "1.3.0",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#15111e", panel = "#1a1525", el = "#251f34", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -2099,6 +2099,7 @@ local function containerAPI(owner, W, holder, tab, section)
 			Click = true,
 			OnClick = function() obj.SetValue(not obj.Value) end,
 		})
+		if id == "CompactSidebar" then W._interfaceSec = owner end
 		local hold = R.Right(48, 28)
 		local trk = box(hold, "input", { Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(46, 26) })
 		corner(trk, 13)
@@ -2274,6 +2275,7 @@ local function containerAPI(owner, W, holder, tab, section)
 			gl.FillDirectionMaxCells = n
 		end
 		grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+		tab._btn:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
 		relayout()
 		local map = {}
 		for i, it in ipairs(items) do
@@ -3319,6 +3321,8 @@ local TOP_H = 55
 local MIN_W, MIN_H = 340, 320
 local GRIP_MIN_W, GRIP_MIN_H = 380, 340
 local AUTO_COLLAPSE_W = 560
+Mochi._uiScale = { Small = 0.75, Medium = 0.87, Large = 1, Phone = 500 }
+Mochi.UISizes = { "Small", "Medium", "Large" }
 local function toKeyCode(v, fallback)
 	if typeof(v) == "EnumItem" then return v end
 	if type(v) == "string" then
@@ -3390,7 +3394,13 @@ function Mochi.CreateWindow(self, o)
 		_searching = false,
 		_keybinds = {},
 		_listening = nil,
+		UISize = "Large",
+		_sizePick = nil,
 	}
+	do
+		local saved = trim(fileRead(dir .. "/ui-size.txt") or "")
+		if table.find(Mochi.UISizes, saved) then W.UISize, W._sizePick = saved, saved end
+	end
 	Mochi.Windows[#Mochi.Windows + 1] = W
 	themeListeners[#themeListeners + 1] = function(name)
 		if not W.Destroyed then fileWrite(dir .. "/theme.txt", name) end
@@ -3694,10 +3704,16 @@ function Mochi.CreateWindow(self, o)
 		local fw = math.floor(math.max(MIN_W, math.min(W0, (vs.X - 32) / s0)))
 		local fh = math.floor(math.max(MIN_H, math.min(H0, (vs.Y - 32) / s0)))
 		local s = math.clamp(math.min(s0, (vs.X - 32) / fw, (vs.Y - 32) / fh), 0.3, 3)
+		if not W._sizePick then
+			local phone = UserInputService.TouchEnabled and math.min(vs.X, vs.Y) < Mochi._uiScale.Phone
+			W.UISize = phone and "Small" or "Large"
+		end
+		s = math.max(0.3, s * Mochi._uiScale[W.UISize])
 		winScale.Scale = s
 		applySize(fw, fh)
 		holder.Position = UDim2.fromOffset(math.floor((vs.X - fw * s) / 2), math.floor((vs.Y - fh * s) / 2))
 		autoCollapse()
+		if W._sizeSync then W._sizeSync() end
 	end
 	local function clampPos(x, y)
 		local vs = viewSize()
@@ -3761,6 +3777,54 @@ function Mochi.CreateWindow(self, o)
 		applySize(math.max(GRIP_MIN_W, math.floor(gripFrom.X + d.X / s)), math.max(GRIP_MIN_H, math.floor(gripFrom.Y + d.Y / s)))
 		autoCollapse()
 	end)
+	function W.SetUISize(a, b)
+		local name = arg1(a, b)
+		if W.Destroyed or not table.find(Mochi.UISizes, name) then return end
+		if W._sizePick ~= name then
+			W._sizePick = name
+			fileWrite(dir .. "/ui-size.txt", name)
+		end
+		if name == W.UISize then return end
+		local k = Mochi._uiScale[name] / Mochi._uiScale[W.UISize]
+		W.UISize = name
+		W.ClosePopup()
+		local scrolled = {}
+		for _, t in ipairs(W.Tabs) do scrolled[t._page] = t._page.CanvasPosition.Y * k end
+		if W._nav then scrolled[W._nav] = W._nav.CanvasPosition.Y * k end
+		if moved or W.Maximized then
+			local vs, was = viewSize(), winScale.Scale
+			local s = math.clamp(was * k, 0.3, 3)
+			local r = W.Maximized and restore or { pos = holder.Position, w = size.X, h = size.Y }
+			local w = math.min(r.w, math.max(MIN_W, math.floor((vs.X - 32) / s)))
+			local h = math.min(r.h, math.max(MIN_H, math.floor((vs.Y - 32) / s)))
+			local x = r.pos.X.Offset + (r.w * was - w * s) / 2
+			local y = r.pos.Y.Offset + (r.h * was - h * s) / 2
+			local pos = UDim2.fromOffset(
+				math.floor(math.clamp(x, 0, math.max(0, vs.X - w * s))),
+				math.floor(math.clamp(y, 0, math.max(0, vs.Y - h * s))))
+			winScale.Scale = s
+			if W.Maximized then
+				restore = { pos = pos, w = w, h = h }
+				maximizeFill()
+			else
+				applySize(w, h)
+				holder.Position = pos
+			end
+			autoCollapse()
+			if W._sizeSync then W._sizeSync() end
+		else
+			place()
+		end
+		task.spawn(function()
+			RunService.Heartbeat:Wait()
+			if W.Destroyed then return end
+			for o, y in pairs(scrolled) do
+				if y > 0 then o.CanvasPosition = Vector2.new(0, y) end
+			end
+			task.wait(0.1)
+			if not W.Destroyed and W._movePill then W._movePill(false) end
+		end)
+	end
 	local collapseHooks = {}
 	W._collapseHooks = collapseHooks
 	function W.SetCollapsed(a, b)
@@ -4401,7 +4465,7 @@ function Mochi.CreateWindow(self, o)
 			pill.Position = pos
 		end
 	end
-	W._movePill = movePill
+	W._movePill, W._nav = movePill, nav
 	nav:GetPropertyChangedSignal("CanvasPosition"):Connect(function() movePill(false) end)
 	side:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() movePill(false) end)
 	collapseHooks[#collapseHooks + 1] = function()
@@ -4737,11 +4801,9 @@ function Mochi.CreateWindow(self, o)
 			if W.Destroyed then return end
 			local page = it.tab._page
 			local slot = it.R._slot
-			local k = it.tab._btn.AbsoluteSize.Y / 40
-			if k <= 0 then k = 1 end
 			local delta = (slot.AbsolutePosition.Y + slot.AbsoluteSize.Y / 2) - (page.AbsolutePosition.Y + page.AbsoluteSize.Y / 2)
-			local maxY = math.max(0, (page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y) / k)
-			local y = math.clamp(page.CanvasPosition.Y + delta / k, 0, maxY)
+			local maxY = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)
+			local y = math.clamp(page.CanvasPosition.Y + delta, 0, maxY)
 			tw(page, 0.45, { CanvasPosition = Vector2.new(0, y) })
 			it.R.Flash()
 		end)
@@ -4817,11 +4879,53 @@ local function pingMs()
 end
 local InterfaceManager = {}
 Mochi.InterfaceManager = InterfaceManager
+do
+local SIZE_TEXT = {
+	["English"] = { "UI size", "A smaller window shows more of the game", "Small", "Medium", "Large" },
+	["Español"] = { "Tamaño de la interfaz", "Una ventana más pequeña deja ver más del juego", "Pequeño", "Mediano", "Grande" },
+	["Português (Brasil)"] = { "Tamanho da interface", "Uma janela menor mostra mais do jogo", "Pequeno", "Médio", "Grande" },
+	["Bahasa Indonesia"] = { "Ukuran UI", "Jendela yang lebih kecil memperlihatkan lebih banyak game", "Kecil", "Sedang", "Besar" },
+	["Filipino"] = { "Laki ng UI", "Mas kita ang laro kapag mas maliit ang window", "Maliit", "Katamtaman", "Malaki" },
+	["Tiếng Việt"] = { "Cỡ giao diện", "Cửa sổ nhỏ hơn giúp thấy nhiều màn hình game hơn", "Nhỏ", "Vừa", "Lớn" },
+	["ไทย"] = { "ขนาด UI", "หน้าต่างเล็กลงทำให้เห็นเกมมากขึ้น", "เล็ก", "กลาง", "ใหญ่" },
+	["Русский"] = { "Размер интерфейса", "Чем меньше окно, тем лучше видно игру", "Маленький", "Средний", "Большой" },
+	["Türkçe"] = { "Arayüz boyutu", "Küçük pencere oyunu daha çok gösterir", "Küçük", "Orta", "Büyük" },
+	["中文 (简体)"] = { "界面大小", "窗口越小，看到的游戏画面越多", "小", "中", "大" },
+	["العربية"] = { "حجم الواجهة", "النافذة الأصغر تُظهر المزيد من اللعبة", "صغير", "متوسط", "كبير" },
+}
+function InterfaceManager._addSizeRow(W)
+	local sec = W._interfaceSec
+	if not sec or W._sizeSync or Mochi.Options.UISize then return end
+	local lang = Mochi.Options.HubLanguage
+	local t = SIZE_TEXT[lang and lang.Value or "English"] or SIZE_TEXT.English
+	local names = { t[3], t[4], t[5] }
+	local function shown() return names[table.find(Mochi.UISizes, W.UISize)] end
+	local opt = sec:AddDropdown("UISize", {
+		Title = t[1],
+		Description = t[2],
+		Icon = "square",
+		Values = names,
+		Default = shown(),
+		Callback = function(v)
+			local i = table.find(names, v)
+			if i then W.SetUISize(Mochi.UISizes[i]) end
+		end,
+	})
+	W._sizeSync = function()
+		if opt.Value == shown() then return end
+		local pick = opt.Callback
+		opt.Callback = nil
+		opt:SetValue(shown())
+		opt.Callback = pick
+	end
+end
+end
 function InterfaceManager.BuildInfoSection(a, b, c)
 	local tab, o = a, b
 	if a == InterfaceManager then tab, o = b, c end
 	o = type(o) == "table" and o or {}
 	local W = tab._W
+	pcall(InterfaceManager._addSizeRow, W)
 	local sec = tab:AddSection("Session")
 	local t0 = os.clock()
 	local keyLeft = nil
@@ -4954,12 +5058,13 @@ function InterfaceManager.BuildInterfaceSection(a, b)
 		Default = Mochi.Font,
 		Callback = function(v) if v then Mochi.SetFont(v) end end,
 	})
+	pcall(InterfaceManager._addSizeRow, W)
 	return sec
 end
 local HttpService = game:GetService("HttpService")
 local SaveManager = { Folder = nil, Ignore = {} }
 Mochi.SaveManager = SaveManager
-local CONFIG_OWN = { ConfigName = true, ConfigList = true }
+local CONFIG_OWN = { ConfigName = true, ConfigList = true, UISize = true }
 local THEME_SETTINGS = { "InterfaceTheme", "InterfaceFont", "Transparency", "Background", "CompactSidebar", "MenuKeybind" }
 local function cleanFolder(p)
 	p = tostring(p or ""):gsub("\\", "/"):gsub("^/+", ""):gsub("/+$", "")
@@ -5086,6 +5191,7 @@ function SaveManager.BuildConfigSection(a, b)
 	local tab = managerArg(SaveManager, a, b)
 	local W = tab._W
 	if not SaveManager.Folder then SaveManager.Folder = W._dir end
+	pcall(InterfaceManager._addSizeRow, W)
 	local sec = tab:AddSection("Configuration")
 	local nameIn = sec:AddInput("ConfigName", { Title = "Config name", Icon = "save", Placeholder = "my-config" })
 	local list = sec:AddDropdown("ConfigList", { Title = "Config list", Icon = "folder", Values = SaveManager.List(), Default = 1 })
