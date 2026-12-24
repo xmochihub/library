@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "1.3.0",
+	Version = "1.4.0",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#15111e", panel = "#1a1525", el = "#251f34", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -678,7 +678,7 @@ local ICONS = {
 	sword = [[<path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/>]],
 	eye = [[<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>]],
 	["map-pin"] = [[<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>]],
-	settings = [[<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>]],
+	settings = [[<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>]],
 	minus = [[<path d="M5 12h14"/>]],
 	square = [[<rect width="13" height="13" x="5.5" y="5.5" rx="2.5"/>]],
 	x = [[<path d="M18 6 6 18"/><path d="m6 6 12 12"/>]],
@@ -730,7 +730,7 @@ local ICONS_FILL = {
 	sword = [[<path $F d="M2.5 2.5h4.6L18.4 13.8l-4.6 4.6L2.5 7.1z"/><path d="m12.5 19.5 7-7"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/>]],
 	eye = [[<path $F fill-rule="evenodd" d="M12 4.5C5.6 4.5 2.2 10.6 1.6 11.6a.9.9 0 0 0 0 .8c.6 1 4 7.1 10.4 7.1s9.8-6.1 10.4-7.1a.9.9 0 0 0 0-.8C21.8 10.6 18.4 4.5 12 4.5zm0 4.3a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4z"/>]],
 	["map-pin"] = [[<path $F fill-rule="evenodd" d="M12 1.5A8.5 8.5 0 0 0 3.5 10c0 6.4 7.6 12.1 7.9 12.3a1 1 0 0 0 1.2 0c.3-.2 7.9-5.9 7.9-12.3A8.5 8.5 0 0 0 12 1.5zm0 5.5a3 3 0 1 0 0 6 3 3 0 1 0 0-6z"/>]],
-	settings = [[<path d="M20 7h-9"/><path d="M14 17H5"/><circle $F cx="17" cy="17" r="3.6"/><circle $F cx="7" cy="7" r="3.6"/>]],
+	settings = [[<path $F fill-rule="evenodd" d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zm-.22 6.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z"/>]],
 	circle = [[<circle $F cx="12" cy="12" r="8.5"/>]],
 	zap = [[<path fill="currentColor" d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>]],
 	flag = [[<path fill="currentColor" d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>]],
@@ -2234,13 +2234,14 @@ local function containerAPI(owner, W, holder, tab, section)
 				b.Activated:Connect(function() safeCall(bt.Callback) end)
 			end
 		end
+		local ruler = tab._W._top
 		local function fit()
-			local k = tab._btn.AbsoluteSize.Y / 40
+			local k = ruler.AbsoluteSize.Y / ruler.Size.Y.Offset
 			if k <= 0 then return end
 			slot.Size = UDim2.new(1, 0, 0, math.max(118, math.ceil(content.AbsoluteSize.Y / k)))
 		end
 		content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-		tab._btn:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		ruler:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
 		local api = {}
 		api.SetTitle = method(api, function(t) title.Text = tostring(t or "") end)
@@ -2260,11 +2261,11 @@ local function containerAPI(owner, W, holder, tab, section)
 			SortOrder = Enum.SortOrder.LayoutOrder,
 			Parent = grid,
 		})
-		local cols = 0
+		local cols, ruler = 0, tab._W._top
 		local function relayout()
 			local n = tonumber(o.Columns)
 			if not n then
-				local k = tab._btn.AbsoluteSize.Y / 40
+				local k = ruler.AbsoluteSize.Y / ruler.Size.Y.Offset
 				if k <= 0 or grid.AbsoluteSize.X <= 0 then return end
 				local w = grid.AbsoluteSize.X / k
 				n = math.max(1, math.min(math.max(#items, 1), math.floor((w + 7) / 111)))
@@ -2275,7 +2276,7 @@ local function containerAPI(owner, W, holder, tab, section)
 			gl.FillDirectionMaxCells = n
 		end
 		grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
-		tab._btn:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+		ruler:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
 		relayout()
 		local map = {}
 		for i, it in ipairs(items) do
@@ -3849,6 +3850,7 @@ function Mochi.CreateWindow(self, o)
 		W.Transparent = on
 		tw(shell, 0.25, { BackgroundTransparency = on and 0.2 or 0 })
 		tw(side, 0.25, { BackgroundTransparency = on and 0.3 or 0 })
+		if W._tabFades then W._tabFades() end
 	end
 	W.Backgrounds = { "Plain", "Grid", "Ribbons", "Sparkles", "Duo", "Soft" }
 	function W.SetBackground(a, b)
@@ -4385,7 +4387,8 @@ function Mochi.CreateWindow(self, o)
 	end
 	cover = box(body, "bg", { Name = "Cover", Size = UDim2.fromScale(1, 1), Visible = false })
 	corner(cover, 22)
-	local pill = box(side, WHITE, { Name = "Pill", Position = UDim2.fromOffset(8, 60), Size = UDim2.new(1, -16, 0, 40) })
+	W._rowH = 40
+	local pill = box(side, WHITE, { Name = "Pill", Position = UDim2.fromOffset(8, 60), Size = UDim2.new(1, -16, 0, W._rowH) })
 	pill.BackgroundTransparency = 1
 	corner(pill, 12)
 	local pillGrad = gradient(pill, "acc1", "acc2", 0)
@@ -4414,11 +4417,13 @@ function Mochi.CreateWindow(self, o)
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = nav })
 	local navBot = frame(side, { Name = "NavBottom", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -62), Size = UDim2.new(1, -16, 0, 0) })
 	make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = navBot })
-	make("UIPadding", { PaddingTop = UDim.new(0, 6), Parent = navBot })
+	make("UIPadding", { PaddingTop = UDim.new(0, 11), Parent = navBot })
 	local nBottom = 0
+	function W._bottomRows() return nBottom == 1 and not W.Collapsed and 0 or nBottom end
 	local function navBotH()
-		if nBottom == 0 then return 0 end
-		return 6 + nBottom * 40 + (nBottom - 1) * 2
+		local n = W._bottomRows()
+		if n == 0 then return 0 end
+		return 11 + n * W._rowH + (n - 1) * 2
 	end
 	local navItems, navOrder = {}, 0
 	local function navAdd(o, h)
@@ -4438,44 +4443,180 @@ function Mochi.CreateWindow(self, o)
 	end
 	local function movePill(animate)
 		local t = W.Selected
-		if not t or W._searching then
+		if not t or W._searching or (t.Bottom and W._bottomRows() == 0) then
 			showPill(false)
 			return
 		end
+		animate = animate and pillShown
 		local btn = t._btn
 		local y, visible = nil, true
 		if btn.AbsoluteSize.Y > 1 then
-			local k = btn.AbsoluteSize.Y / 40
+			local k = btn.AbsoluteSize.Y / W._rowH
 			y = (btn.AbsolutePosition.Y - side.AbsolutePosition.Y) / k
 			if not t.Bottom then
 				local navTop = (nav.AbsolutePosition.Y - side.AbsolutePosition.Y) / k
 				local navH = nav.AbsoluteSize.Y / k
-				visible = not (y + 40 < navTop + 4 or y > navTop + navH - 4)
+				visible = not (y + W._rowH < navTop + 4 or y > navTop + navH - 4)
 			end
 		elseif t.Bottom then
-			y = (size.Y - 16) - 62 - navBotH() + 6 + (t._bottomIndex - 1) * 42
+			y = (size.Y - 16) - 62 - navBotH() + 11 + (t._bottomIndex - 1) * (W._rowH + 2)
 		else
 			y = 60 + navOffset(t._item)
 		end
 		showPill(visible)
 		local pos = UDim2.fromOffset(8, y)
+		if W._pillTween then W._pillTween:Cancel() end
+		W._pillTween = nil
 		if animate then
-			tw(pill, 0.5, { Position = pos })
+			W._pillTween = tw(pill, 0.5, { Position = pos })
 		else
 			pill.Position = pos
 		end
 	end
 	W._movePill, W._nav = movePill, nav
-	nav:GetPropertyChangedSignal("CanvasPosition"):Connect(function() movePill(false) end)
-	side:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() movePill(false) end)
+	nav:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		movePill(false)
+		W._tabFades()
+	end)
+	side:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		W._fitTabs()
+		movePill(false)
+	end)
 	collapseHooks[#collapseHooks + 1] = function()
 		task.delay(0.42, function() movePill(false) end)
+	end
+	do
+		local BAR_REST, BAR_LIT = 0.3, 0.75
+		local bar = box(side, "faint", { Name = "ScrollBar", AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(2, 40), Visible = false }, BAR_REST)
+		corner(bar, FULL)
+		local barY, barTok, barLit = 0, 0, false
+		local function lightBar()
+			barTok = barTok + 1
+			local my = barTok
+			if not barLit then
+				barLit = true
+				tw(bar, 0.15, { BackgroundTransparency = 1 - BAR_LIT })
+			end
+			task.delay(0.7, function()
+				if my ~= barTok or not isAlive(bar) then return end
+				barLit = false
+				tw(bar, 0.5, { BackgroundTransparency = 1 - BAR_REST })
+			end)
+		end
+		local botLine = box(side, "strokeStrong", { Name = "BottomLine", Size = UDim2.new(1, -36, 0, 1), Visible = false }, "strokeStrongA")
+		local function edgeFade(name, h, edgeAt)
+			local f = box(side, "panel", { Name = name, Size = UDim2.new(1, -16, 0, h), ZIndex = 2, Visible = false })
+			local keys = {}
+			for i, k in ipairs({ { 0, 1 }, { 0.3, 0.76 }, { 0.6, 0.58 }, { 0.85, 0.36 }, { 1, 0 } }) do
+				keys[edgeAt == 1 and i or 6 - i] = NumberSequenceKeypoint.new(edgeAt == 1 and k[1] or 1 - k[1], k[2])
+			end
+			make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(keys), Parent = f })
+			return f
+		end
+		local fadeTop = edgeFade("FadeTop", 44, 0)
+		fadeTop.Position = UDim2.fromOffset(8, 60)
+		local fadeBot = edgeFade("FadeBottom", 60, 1)
+		fadeBot.AnchorPoint = Vector2.new(0, 1)
+		local function view()
+			local h = size.Y - 16 - 122 - navBotH()
+			local k = nav.AbsoluteSize.Y > 1 and nav.AbsoluteSize.Y / h or winScale.Scale
+			return h, nav.CanvasPosition.Y / k, k
+		end
+		function W._tabFades()
+			if W.Destroyed or not isAlive(nav) then return end
+			local h, y = view()
+			local all = navOffset() - 2
+			fadeTop.Visible = y > 4 and not W.Transparent
+			fadeBot.Visible = all - (y + h) > 4 and not W.Transparent
+			bar.Visible = all - h > 1
+			if bar.Visible then
+				local track = h - 8
+				local len = math.max(24, track * h / all)
+				bar.Size = UDim2.fromOffset(2, len)
+				bar.Position = UDim2.new(1, -2, 0, 64 + (track - len) * math.clamp(y / (all - h), 0, 1))
+				if math.abs(y - barY) > 0.5 then lightBar() end
+			end
+			barY = y
+		end
+		local function try(rowH, cut)
+			local n = W._bottomRows()
+			local h = size.Y - 16 - 122 - (n > 0 and 11 + n * (rowH + 2) - 2 or 0)
+			local y, shows = 0, nil
+			for _, it in ipairs(navItems) do
+				local ih = it.at(rowH, cut)
+				if it.tab and y < h and y + ih > h then shows = (h - y) / ih end
+				y = y + ih + 2
+			end
+			return y - 2 <= h, shows
+		end
+		local function pick()
+			if try(40, 0) then return 40, 0 end
+			local lo = math.clamp(math.ceil(30 / winScale.Scale), 34, 40)
+			for rowH = 40, math.clamp(math.ceil(30 / winScale.Scale), 31, 40), -1 do
+				if try(rowH, 8) then return rowH, 8 end
+			end
+			local bestH, bestCut, best = lo, 6, math.huge
+			for rowH = lo, math.max(40, lo + 4) do
+				for cut = 0, 8 do
+					local _, shows = try(rowH, cut)
+					local off = shows and math.abs(shows - 0.72) * rowH + (rowH - lo)
+					if off and off < best then bestH, bestCut, best = rowH, cut, off end
+				end
+			end
+			return bestH, bestCut
+		end
+		local last = nil
+		function W._fitTabs()
+			if W.Destroyed or not isAlive(nav) then return end
+			local key = table.concat({ size.Y, winScale.Scale, tostring(W.Collapsed), #navItems, nBottom }, "|")
+			if key == last then return end
+			last = key
+			local rowH, cut = pick()
+			W._rowH, W._groupCut = rowH, cut
+			for _, t in ipairs(W.Tabs) do t._btn.Size = UDim2.new(1, 0, 0, rowH) end
+			for _, it in ipairs(navItems) do
+				if it.fit then it.fit() end
+			end
+			pill.Size = UDim2.new(1, -16, 0, rowH)
+			local bot = navBotH()
+			navBot.Size = UDim2.new(1, -16, 0, bot)
+			nav.Size = UDim2.new(1, -16, 1, -(122 + bot))
+			local rows = W._bottomRows()
+			navBot.Visible, botLine.Visible = rows > 0, rows > 0
+			for _, t in ipairs(W.Tabs) do
+				if t._card then t._card.Show(rows == 0) end
+			end
+			botLine.Position = UDim2.new(0, 18, 1, -(62 + bot) + 5)
+			fadeBot.Position = UDim2.new(0, 8, 1, -(62 + bot))
+			W._tabFades()
+			task.spawn(function()
+				RunService.Heartbeat:Wait()
+				if W.Destroyed then return end
+				movePill(false)
+				W._tabFades()
+			end)
+		end
+		collapseHooks[#collapseHooks + 1] = function() task.defer(W._fitTabs) end
+		function W._showTab(t)
+			if t.Bottom or nav.AbsoluteSize.Y <= 1 then return false end
+			local h, y, k = view()
+			local top, peek = navOffset(t._item), W._rowH * 0.72
+			local to = y
+			if top + W._rowH + 2 + peek > y + h then to = top + W._rowH + 2 + peek - h end
+			if top - peek < to then to = top - peek end
+			to = math.clamp(to, 0, math.max(0, navOffset() - 2 - h))
+			if math.abs(to - y) < 1 then return false end
+			tw(nav, 0.35, { CanvasPosition = Vector2.new(0, to * k) })
+			return true
+		end
 	end
 	function W.AddTabGroup(a, b)
 		local text = tostring(arg1(a, b) or "")
 		local first = #navItems == 0
 		local normalH = first and 22 or 32
-		local g = frame(nav, { Name = "Group", Size = UDim2.new(1, 0, 0, W.Collapsed and 17 or normalH) })
+		local function heightAt(_, cut) return W.Collapsed and 17 or math.max(21, normalH - cut) end
+		local function groupH() return heightAt(nil, W._groupCut or 0) end
+		local g = frame(nav, { Name = "Group", Size = UDim2.new(1, 0, 0, groupH()) })
 		local lbl = label(g, {
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.new(0, 10, 1, -6),
@@ -4489,12 +4630,15 @@ function Mochi.CreateWindow(self, o)
 			Visible = not W.Collapsed,
 		})
 		local line = box(g, "strokeStrong", { Position = UDim2.fromOffset(10, 8), Size = UDim2.new(1, -20, 0, 1), Visible = W.Collapsed }, "strokeStrongA")
-		navAdd(g, function() return g.Size.Y.Offset end)
+		local item = navAdd(g, groupH)
+		item.at = heightAt
+		function item.fit() g.Size = UDim2.new(1, 0, 0, groupH()) end
 		collapseHooks[#collapseHooks + 1] = function(v)
 			lbl.Visible = not v
 			line.Visible = v
-			g.Size = UDim2.new(1, 0, 0, v and 17 or normalH)
+			item.fit()
 		end
+		W._fitTabs()
 	end
 	pages.ClipsDescendants = true
 	local pageCover = box(pages, "bg", { Name = "PageCover", Size = UDim2.fromScale(1, 1), ZIndex = 5, Visible = false })
@@ -4511,6 +4655,58 @@ function Mochi.CreateWindow(self, o)
 			if my == enterTok then pageCover.Visible = false end
 		end)
 	end
+	function W._tabChip(parent, name)
+		local chip = box(parent, WHITE, { Size = UDim2.fromScale(1, 1) })
+		chip.BackgroundTransparency = 1
+		corner(chip, 9)
+		gradient(chip, "chip1", "chip2")
+		local icOut = Icon(chip, name, 16, "sub")
+		center(icOut.Frame)
+		local icFill, popScale = nil, nil
+		return icOut, function(on)
+			tw(chip, 0.25, { BackgroundTransparency = on and 0 or 1 })
+			tw(chip, 0.45, { Rotation = on and -7 or 0 }, BACK)
+			if on then
+				if not icFill then
+					icFill = Icon(chip, name, 16, WHITE, { Fill = true })
+					center(icFill.Frame)
+					popScale = make("UIScale", { Parent = icFill.Frame })
+				end
+				icOut.Frame.Visible = false
+				icFill.Frame.Visible = true
+				popScale.Scale = 1
+				seq(popScale, { { 0.16, { Scale = 1.22 }, SINE, OUT }, { 0.24, { Scale = 1 }, BACK, OUT } }, "pop")
+			else
+				icOut.Frame.Visible = true
+				icOut.SetColor("sub", 0.2)
+				if icFill then icFill.Frame.Visible = false end
+			end
+		end
+	end
+	function W._cardTab(tab)
+		local bg = box(userCard, "elActive", { Name = "CardIcon", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Size = UDim2.fromOffset(28, 28), Visible = false }, 0.6)
+		corner(bg, 9)
+		local icOut, chipActive = W._tabChip(bg, tab.Icon)
+		local hit = button(userCard, { Name = "CardButton", Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false })
+		pressScale(hit, bg, 0.9)
+		local function hover(on)
+			paint(userCard, "BackgroundColor3", on and "elHover" or "el", 0.2)
+			if not tab.Active then icOut.SetColor(on and "text" or "sub", 0.2) end
+		end
+		onHover(hit, function() hover(true) end, function() hover(false) end)
+		hit.Activated:Connect(function() W.SelectTab(tab) end)
+		tab._card = {
+			Show = function(on)
+				bg.Visible, hit.Visible = on, on
+				userText.Size = UDim2.new(1, on and -90 or -55, 0, 32)
+			end,
+			SetActive = function(on)
+				chipActive(on)
+				paint(userStroke, "Color", on and "acc1" or "stroke", 0.2)
+				paint(userStroke, "Transparency", on and 0.6 or invA("strokeA"), 0.2)
+			end,
+		}
+	end
 	function W.AddTab(a, b)
 		local d = arg1(a, b) or {}
 		local tab = {
@@ -4520,17 +4716,11 @@ function Mochi.CreateWindow(self, o)
 			Bottom = d.Bottom == true,
 			Active = false,
 		}
-		local btn = button(tab.Bottom and navBot or nav, { Name = tab.Title, Size = UDim2.new(1, 0, 0, 40) })
+		local btn = button(tab.Bottom and navBot or nav, { Name = tab.Title, Size = UDim2.new(1, 0, 0, W._rowH) })
 		paint(btn, "BackgroundColor3", "elHover")
 		corner(btn, 12)
 		local chipBox = frame(btn, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, W.Collapsed and 9 or 7, 0.5, 0), Size = UDim2.fromOffset(28, 28) })
-		local chip = box(chipBox, WHITE, { Size = UDim2.fromScale(1, 1) })
-		chip.BackgroundTransparency = 1
-		corner(chip, 9)
-		gradient(chip, "chip1", "chip2")
-		local icOut = Icon(chip, tab.Icon, 16, "sub")
-		center(icOut.Frame)
-		local icFill, popScale = nil, nil
+		local icOut, chipActive = W._tabChip(chipBox, tab.Icon)
 		local lbl = label(btn, {
 			Position = UDim2.fromOffset(45, 0),
 			Size = UDim2.new(1, -52, 1, 0),
@@ -4544,24 +4734,9 @@ function Mochi.CreateWindow(self, o)
 		local function setActive(on)
 			tab.Active = on
 			btn.BackgroundTransparency = 1
-			tw(chip, 0.25, { BackgroundTransparency = on and 0 or 1 })
-			tw(chip, 0.45, { Rotation = on and -7 or 0 }, BACK)
+			chipActive(on)
 			paint(lbl, "TextColor3", on and "text" or "sub", 0.2)
-			if on then
-				if not icFill then
-					icFill = Icon(chip, tab.Icon, 16, WHITE, { Fill = true })
-					center(icFill.Frame)
-					popScale = make("UIScale", { Parent = icFill.Frame })
-				end
-				icOut.Frame.Visible = false
-				icFill.Frame.Visible = true
-				popScale.Scale = 1
-				seq(popScale, { { 0.16, { Scale = 1.22 }, SINE, OUT }, { 0.24, { Scale = 1 }, BACK, OUT } }, "pop")
-			else
-				icOut.Frame.Visible = true
-				icOut.SetColor("sub", 0.2)
-				if icFill then icFill.Frame.Visible = false end
-			end
+			if tab._card then tab._card.SetActive(on) end
 		end
 		onHover(btn, function()
 			if tab.Active then return end
@@ -4616,11 +4791,13 @@ function Mochi.CreateWindow(self, o)
 			nBottom = nBottom + 1
 			tab._bottomIndex = nBottom
 			btn.LayoutOrder = nBottom
-			navBot.Size = UDim2.new(1, -16, 0, navBotH())
-			nav.Size = UDim2.new(1, -16, 1, -(122 + navBotH()))
+			W._cardTab(tab)
 		else
-			tab._item = navAdd(btn, function() return 40 end)
+			tab._item = navAdd(btn, function() return W._rowH end)
+			tab._item.at = function(rowH) return rowH end
+			tab._item.tab = true
 		end
+		W._fitTabs()
 		collapseHooks[#collapseHooks + 1] = function(v)
 			lbl.Visible = not v
 			tw(chipBox, 0.4, { Position = UDim2.new(0, v and 9 or 7, 0.5, 0) })
@@ -4645,7 +4822,8 @@ function Mochi.CreateWindow(self, o)
 		pageEnter(t._page)
 		local first = W.Selected == nil
 		W.Selected = t
-		movePill(not first)
+		local scrolls = W._showTab(t)
+		movePill(not first and not scrolls)
 	end
 	local results = make("ScrollingFrame", {
 		Name = "Results",
