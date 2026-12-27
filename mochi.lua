@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "2.0.2",
+	Version = "2.0.3",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#14101d", panel = "#1a1525", el = "#1d1926", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -7099,6 +7099,7 @@ local function dropCard(W, e)
 end
 InterfaceManager._events = {
 	{ On = true, From = "2026-12-20", Until = "2026-12-31", Height = 62, Least = 54, Draw = function(card, kit) InterfaceManager._snowyNight(card, kit) end },
+	{ On = true, From = "2027-01-01", Until = "2027-01-03", Height = 62, Least = 54, Draw = function(card, kit) InterfaceManager._newYear(card, kit) end },
 }
 local XMAS = {
 	["English"] = { "Merry Christmas!", "Thanks for playing with Mochi Hub" },
@@ -7168,8 +7169,10 @@ function InterfaceManager._snowyNight(card, kit)
 	end
 	loose(gift(134.5, 12.5, 15, hex("#ff9fd6")), 142)
 	gift(43.5, 14.5, 17, hex("#a78bfa"))
-	local t = kit.say(XMAS)
-	local room = frame(slot, { Name = "TextRoom", Position = UDim2.fromOffset(20, 12), Size = UDim2.new(1, -20 - 118, 0, 2000) })
+	InterfaceManager._eventText(card, kit, kit.say(XMAS), 118, soft)
+end
+function InterfaceManager._eventText(slot, kit, t, right, soft)
+	local room = frame(slot, { Name = "TextRoom", Position = UDim2.fromOffset(20, 12), Size = UDim2.new(1, -20 - right, 0, 2000) })
 	local col = frame(room, { Name = "Text", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
 	make("UIListLayout", { Padding = UDim.new(0, 1), SortOrder = Enum.SortOrder.LayoutOrder, Parent = col })
 	local lines = {}
@@ -7188,28 +7191,78 @@ function InterfaceManager._snowyNight(card, kit)
 	function it.after(k)
 		local reach = 0
 		for _, l in ipairs(lines) do reach = math.max(reach, l.AbsolutePosition.X + l.TextBounds.X) end
-		local edge = card.AbsolutePosition.X + card.AbsoluteSize.X
+		local edge = slot.AbsolutePosition.X + slot.AbsoluteSize.X
 		for _, e in ipairs(soft) do e[1].Visible = e[2] < 40 or edge - e[2] * k > reach + 8 * k end
 	end
 	col:GetPropertyChangedSignal("AbsoluteSize"):Connect(kit.changed)
 	for _, l in ipairs(lines) do l:GetPropertyChangedSignal("TextBounds"):Connect(kit.changed) end
 	kit.onWidth(kit.changed)
 	kit.changed()
+	return room
+end
+local NEW_YEAR = {
+	["English"] = "Happy New Year!", ["Español"] = "¡Feliz Año Nuevo!", ["Português (Brasil)"] = "Feliz Ano Novo!",
+	["Bahasa Indonesia"] = "Selamat Tahun Baru!", ["Filipino"] = "Manigong Bagong Taon!", ["Tiếng Việt"] = "Chúc mừng năm mới!",
+	["ไทย"] = "สวัสดีปีใหม่!", ["Русский"] = "С Новым годом!", ["Türkçe"] = "Mutlu yıllar!", ["中文 (简体)"] = "新年快乐！", ["العربية"] = "سنة جديدة سعيدة!",
+}
+function InterfaceManager._newYear(card, kit)
+	local pink, gold, violet, mint = hex("#ff9fd6"), hex("#ffd27a"), hex("#a78bfa"), hex("#6ee7c8")
+	kit.fill(hex("#1d1737"))
+	local sky, soft = kit.art("Night", 380, 112), {}
+	local function at(o, x, y)
+		o.AnchorPoint, o.Position = C, UDim2.new(1, -x, 1, -y)
+		return o
+	end
+	for _, r in ipairs({ { 200, 0.06 }, { 132, 0.08 } }) do
+		corner(at(box(sky, violet, { Size = UDim2.fromOffset(r[1], r[1]) }, r[2]), 86, 28), FULL)
+	end
+	for _, b in ipairs({ { 218, 50, pink, 20 }, { 200, 16, gold, -30 }, { 180, 40, violet, 60 }, { 234, 28, mint, 10 }, { 166, 54, gold, 45 }, { 127, 4, pink, 0 }, { 94, 56, mint, -20 }, { 52, 53, pink, 40 }, { 11, 50, violet, 15 }, { 9, 18, gold, -40 }, { 188, 7, mint, 70 }, { 252, 46, gold, 30 } }) do
+		local f = at(box(sky, b[3], { Size = UDim2.fromOffset(6, 2.8), Rotation = b[4] }, 0.85), b[1], b[2])
+		corner(f, 1.2)
+		soft[#soft + 1] = { f, b[1] + 4 }
+	end
+	local year = frame(card, { Name = "Year", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -22, 0.5, 0), Size = UDim2.fromOffset(140, 52) })
+	for _, d in ipairs({ { "2", 14.5, pink }, { "2", 91, gold }, { "7", 124.5, violet } }) do
+		label(year, { Name = "Digit", AnchorPoint = C, Position = UDim2.new(0, d[2], 0.5, 1), Size = UDim2.fromOffset(44, 52), Role = "x", FontFace = F_BODY_X, Text = d[1], TextSize = 42, TextColor3 = d[3] })
+	end
+	local M = newMascot(year, 46, "happy")
+	M.Root.Name, M.Root.Position = "Mochi", UDim2.new(0, 31.5, 0.5, -21.5)
+	local scale = make("UIScale", { Parent = year })
+	local room = InterfaceManager._eventText(card, kit, { NEW_YEAR[kit.lang] or NEW_YEAR.English, kit.say(XMAS)[2] }, 176, soft)
+	kit.onWidth(function(w)
+		scale.Scale = w < 340 and 0.7 or 1
+		room.Size = UDim2.new(1, -20 - 36 - 140 * scale.Scale, 0, 2000)
+	end)
+end
+function InterfaceManager._eventToday()
+	local today = os.date("%Y-%m-%d", math.floor(workspace:GetServerTimeNow()))
+	for _, c in ipairs(InterfaceManager._events) do
+		if c.On and (not c.From or today >= c.From) and (not c.Until or today <= c.Until) then return c end
+	end
+	return nil
 end
 function InterfaceManager._eventCard(W)
-	if W._eventNow then
-		dropCard(W, W._eventNow)
+	local had = W._eventNow
+	if had then
+		dropCard(W, had)
 		W._eventNow = nil
 	end
 	if not W._homeTab or W._noEvent or W.Destroyed then return end
-	local today, card = os.date("!%Y-%m-%d", math.floor(workspace:GetServerTimeNow())), nil
-	for _, c in ipairs(InterfaceManager._events) do
-		if c.On and (not c.From or today >= c.From) and (not c.Until or today <= c.Until) then
-			card = c
-			break
-		end
+	local card = InterfaceManager._eventToday()
+	W._eventIs = card
+	if not W._eventWatch then
+		W._eventWatch = true
+		task.spawn(function()
+			while not W.Destroyed do
+				task.wait(InterfaceManager._eventEvery or 20)
+				if not W.Destroyed and not W._noEvent and InterfaceManager._eventToday() ~= W._eventIs then InterfaceManager._eventCard(W) end
+			end
+		end)
 	end
-	if not card then return end
+	if not card then
+		if had and W._fitHome then W._fitHome() end
+		return
+	end
 	local _, slot = topSpot(W, "Event card", -2000)
 	local it = { slot = slot, refit = W._fitHome }
 	function it.measure() return card.Height or 62, card.Least or card.Height or 62 end
@@ -7234,6 +7287,7 @@ function InterfaceManager._eventCard(W)
 		box = box, label = label, Icon = Icon, corner = corner, sheen = sheen, make = make,
 		F_HEAD = F_HEAD, F_BODY = F_BODY, F_BODY_S = F_BODY_S, W = W,
 		say = function(t) return t[lang and lang.Value or "English"] or t.English end,
+		lang = lang and lang.Value or "English",
 		onWidth = function(fn) onWidth(W, slot, fn) end,
 		card = it,
 		changed = function() if slot.Parent then Mochi._cardChanged(W, it) end end,
