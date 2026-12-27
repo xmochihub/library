@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "2.0.1",
+	Version = "2.0.2",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#14101d", panel = "#1a1525", el = "#1d1926", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -836,6 +836,21 @@ local function fileDelete(path)
 			if X.delfile then X.delfile(path) elseif X.writefile then X.writefile(path, "") end
 		end
 	end)
+end
+do
+	local folder = ({
+		[10776692342] = "SnipeForAnimals", [3825332406] = "ElementalDungeons", [7660436108] = "AnimeCrusadersX",
+		[994732206] = "BloxFruits", [10773149360] = "HalfPunch", [10563114921] = "StealAnEgg",
+		[5750914919] = "Fisch", [10774764208] = "AnimePixelLegends", [4778845442] = "ToiletTowerDefense",
+		[10774649708] = "ChopTreeGrowEgg", [10774046818] = "OperationZDay", [10773435967] = "ShinobiOrigins",
+		[10066492989] = "Eleons", [3647333358] = "Evade", [7709344486] = "StealABrainrot",
+		[66654135] = "MurderMystery2", [10775400864] = "NativeSoutherner",
+	})[game.GameId]
+	local file = folder and "MochiHub/" .. folder .. "/language.txt"
+	if file and X.isfile then
+		local ok, there = pcall(X.isfile, file)
+		if ok and there == false or ok and there and fileRead(file) == "" then fileWrite(file, "English") end
+	end
 end
 local function clip(text)
 	if not X.setclipboard then return false end
@@ -5708,7 +5723,10 @@ function Mochi.CreateWindow(self, o)
 		end)
 	end
 	overlay.Activated:Connect(function()
-		if dlgCard and os.clock() - W._dlgAt > 0.35 then W._closeDialog() end
+		if dlgCard and os.clock() - W._dlgAt > 0.35 then
+			W._closeDialog()
+			if W._langBack then W._langBack() end
+		end
 	end)
 	function W._dialogButton(card, x, y, w, kind, title, onClick)
 		local b = solidButton(card, title, kind)
@@ -5725,6 +5743,10 @@ function Mochi.CreateWindow(self, o)
 		local title = tostring(d.Title or "")
 		local text = tostring(d.Content or "")
 		local btns = type(d.Buttons) == "table" and #d.Buttons > 0 and d.Buttons or { { Title = "OK" } }
+		if W._sayYes then
+			W._sayYes = nil
+			return safeCall(btns[1].Callback)
+		end
 		local cw = math.min(320, size.X - 32)
 		local inner = cw - 40
 		local _, th = textBlock(title, F_HEAD, 17, inner, 1)
@@ -7416,8 +7438,70 @@ function InterfaceManager._drawHome(W)
 	end
 end
 end
+do
+local OFFER = {
+	es = { "Español", "¿Cambiar a español?", "Detectamos que tu idioma es el español. El hub se recarga y tus ajustes se quedan.", "Sí, cambiar", "No, gracias", "Spanish" },
+	pt = { "Português (Brasil)", "Mudar para português?", "Detectamos que seu idioma é o português. O hub recarrega e suas configurações ficam.", "Sim, trocar", "Não, obrigado", "Portuguese" },
+	id = { "Bahasa Indonesia", "Ganti ke Bahasa Indonesia?", "Sepertinya bahasamu Bahasa Indonesia. Hub dimuat ulang, pengaturanmu tetap.", "Ya, ganti", "Tidak, makasih", "Indonesian" },
+	fil = { "Filipino", "Lumipat sa Filipino?", "Mukhang Filipino ang wika mo. Magre-reload ang hub at mananatili ang settings mo.", "Oo, palitan", "Huwag na", "Filipino" },
+	vi = { "Tiếng Việt", "Đổi sang tiếng Việt?", "Có vẻ ngôn ngữ của bạn là tiếng Việt. Hub sẽ tải lại và cài đặt vẫn giữ nguyên.", "Có, đổi", "Không, cảm ơn", "Vietnamese" },
+	th = { "ไทย", "เปลี่ยนเป็นภาษาไทยไหม?", "ดูเหมือนภาษาของคุณคือภาษาไทย ฮับจะโหลดใหม่ และการตั้งค่ายังอยู่", "เปลี่ยนเลย", "ไม่ ขอบคุณ", "Thai" },
+	ru = { "Русский", "Переключить на русский?", "Похоже, твой язык русский. Меню перезагрузится, настройки останутся.", "Да, сменить", "Нет, спасибо", "Russian" },
+	tr = { "Türkçe", "Türkçeye geçilsin mi?", "Görünüşe göre dilin Türkçe. Hub yeniden yüklenir, ayarların kalır.", "Evet, değiştir", "Hayır, sağ ol", "Turkish" },
+	zh = { "中文 (简体)", "切换到中文？", "检测到你的语言是中文。菜单会重新加载，设置会保留。", "好，切换", "不用了", "Chinese" },
+	ar = { "العربية", "التبديل إلى العربية؟", "يبدو أن لغتك هي العربية. سيُعاد تحميل القائمة وتبقى إعداداتك.", "نعم، غيّر", "لا، شكرًا", "Arabic" },
+}
+OFFER.tl, OFFER["in"] = OFFER.fil, OFFER.id
+local LANDS = {
+	es = "MX AR CO CL PE VE EC GT CU BO DO HN PY SV NI CR PA UY PR ES", pt = "BR PT AO MZ", id = "ID", fil = "PH", vi = "VN", th = "TH",
+	ru = "RU BY KZ KG", tr = "TR", zh = "CN TW HK MO SG", ar = "SA AE EG IQ JO KW LB LY MA OM QA SY TN YE BH DZ SD PS",
+}
+function InterfaceManager._detect()
+	local LS, lp = game:GetService("LocalizationService"), Players.LocalPlayer
+	for _, get in ipairs({ function() return lp.LocaleId end, function() return LS.SystemLocaleId end }) do
+		local ok, id = pcall(get)
+		local code = ok and tostring(id):lower():match("^%a+")
+		if code and code ~= "en" then return OFFER[code], false end
+	end
+	local ok, land = pcall(function() return LS:GetCountryRegionForPlayerAsync(lp) end)
+	if not ok or type(land) ~= "string" or #land ~= 2 then return nil end
+	for code, lands in pairs(LANDS) do
+		if lands:find(land:upper(), 1, true) then return OFFER[code], true end
+	end
+	return nil
+end
+function InterfaceManager._language(W)
+	local list = Mochi.Options.HubLanguage
+	if not list or W._langBack or type(list.Values) ~= "table" then return end
+	local now = list.Value
+	function W._langBack()
+		if list.Value ~= now then list:SetValue(now) end
+	end
+	if now ~= "English" then return end
+	local file = (Mochi.SaveManager.Folder or W._dir or "MochiHub") .. "/language-asked.txt"
+	if fileRead(file) then return end
+	task.spawn(function()
+		local o, byLand = InterfaceManager._detect()
+		if not o or not table.find(list.Values, o[1]) then return end
+		repeat task.wait(0.5) until W.Destroyed or not (W._intro or W._introHome or W.Minimized)
+		task.wait(2)
+		while not W.Destroyed and (W.Minimized or W._dlgShut == false or W._popP and not W._popP.closed or UserInputService:GetFocusedTextBox()) do task.wait(0.5) end
+		if W.Destroyed or list.Value ~= now then return end
+		if not fileWrite(file, o[1]) or fileRead(file) ~= o[1] then return end
+		local text = byLand and o[3] .. "\nSwitch the menu to " .. o[6] .. "?" or o[3]
+		W.Dialog({ Title = o[2], Content = text, Mood = "happy", Buttons = {
+			{ Title = o[4], Callback = function()
+				W._sayYes = true
+				list:SetValue(o[1])
+				W._sayYes = nil
+			end },
+			{ Title = o[5] },
+		} })
+	end)
+end
+end
 function InterfaceManager._finish(W)
-	for _, step in ipairs({ InterfaceManager._addSizeRow, InterfaceManager._drawHome }) do
+	for _, step in ipairs({ InterfaceManager._addSizeRow, InterfaceManager._drawHome, InterfaceManager._language }) do
 		local ok, err = pcall(step, W)
 		if not ok then warn("[Mochi] " .. tostring(err)) end
 	end
