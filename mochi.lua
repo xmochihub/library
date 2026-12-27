@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "2.0.0",
+	Version = "2.0.1",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#14101d", panel = "#1a1525", el = "#1d1926", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -86,6 +86,7 @@ local THEMES = {
 	Sakura = {
 		bg = "#fbe3ee", pop = "#fdf4f8", light = true,
 		text = "#3b2333", sub = "#75505f", faint = "#875c72", soft = "#987286", accText = "#b52c69", onAcc = "#4a0d2c",
+		ico = "#d58bab", icoOn = "#e23f86",
 		acc1 = "#f0609f", acc2 = "#f78fc0", knob = "#ffffff", leaf = "#6fbf7f",
 		sky = "#fff2f7", hillB = "#ffe5ef", hillF = "#ffd8e7", star = { "#ffffff", 0.95 }, sceneText = "#75505f",
 		popSky = "#feeaf2", moonA = 0.18, ringA = 0.06,
@@ -94,6 +95,7 @@ local THEMES = {
 	Yuzu = {
 		bg = "#f9e9c0", pop = "#fdf6e6", light = true,
 		text = "#3a2f12", sub = "#655630", faint = "#75653a", soft = "#8a7c57", accText = "#8f6200", onAcc = "#5a3d00",
+		ico = "#cda24a", icoOn = "#dd8500",
 		acc1 = "#f5b324", acc2 = "#ffd66b", knob = "#ffffff", leaf = "#8cc46a",
 		sky = "#fff6e0", hillB = "#ffebc2", hillF = "#ffe2a8", star = { "#ffffff", 0.95 }, sceneText = "#655630",
 		popSky = "#fff0d0", moonA = 0.3, ringA = 0.1,
@@ -128,6 +130,9 @@ local function buildTheme(name)
 		end
 	end
 	local function set(k, c, a) T[k], T[k .. "A"] = c, a end
+	T.icoTab, T.icoRow = T.ico or T.sub, T.ico or T.faint
+	T.icoHi = T.icoOn or T.text
+	T.icoOn = T.icoOn or T.accText
 	if T.light then
 		set("card", WHITE, 0.9)
 		set("cardHi", T.acc1, 0.13)
@@ -2707,7 +2712,7 @@ local function buildRow(W, ctx, o, kind, opts)
 	local iconCut, icon = 0, nil
 	if o.Icon then
 		iconCut = 18 + 11
-		icon = Icon(line, o.Icon, 18, opts.Color or "faint")
+		icon = Icon(line, o.Icon, 18, opts.Color or "icoRow")
 		icon.Frame.Name = "Icon"
 		icon.Frame.LayoutOrder = 1
 	end
@@ -2857,7 +2862,7 @@ local function buildRow(W, ctx, o, kind, opts)
 		end)
 	end
 	function R.SetOn(on, animate)
-		if icon and not locked then icon.SetColor(on and "accText" or "faint", animate and 0.2 or 0) end
+		if icon and not locked then icon.SetColor(on and "icoOn" or "icoRow", animate and 0.2 or 0) end
 	end
 	local entry = nil
 	R.SetTitle = function(t)
@@ -3092,13 +3097,13 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 			OnClick = function() safeCall(o.Callback) end,
 			Hover = not (accent or primary),
 			Fill = accent,
-			Color = accent and "onAcc" or primary and "accText" or nil,
+			Color = accent and "onAcc" or primary and "icoOn" or nil,
 			OnHover = function(on)
 				tw(chev.Frame, 0.25, { Position = UDim2.fromOffset(on and 3 or 0, 0) })
 				chev.SetColor(on and "sub" or "faint", 0.2)
 			end,
 		})
-		chev = Icon(R.Right(16, 16), "chevron-right", 16, accent and "onAcc" or primary and "accText" or "faint")
+		chev = Icon(R.Right(16, 16), "chevron-right", 16, accent and "onAcc" or primary and "icoOn" or "faint")
 		if accent then
 			R._card.BackgroundTransparency = 0
 			sheen(R._card, "acc1")
@@ -6181,7 +6186,7 @@ function Mochi.CreateWindow(self, o)
 		end
 	end
 	function W._cardTab(tab)
-		local ic = Icon(userCard, tab.Icon, 18, "sub")
+		local ic = Icon(userCard, tab.Icon, 18, "icoTab")
 		ic.Frame.Name = "Gear"
 		ic.Frame.AnchorPoint = C
 		ic.Frame.Position = UDim2.new(1, -17, 0.5, 0)
@@ -6193,7 +6198,7 @@ function Mochi.CreateWindow(self, o)
 			local on = tab.Active or hovered
 			paint(userCard, "BackgroundColor3", on and "tab" or "user", 0.2)
 			paint(userCard, "BackgroundTransparency", invA(on and "tabA" or "userA"), 0.2)
-			ic.SetColor(tab.Active and "accText" or hovered and "text" or "sub", 0.2)
+			ic.SetColor(tab.Active and "icoOn" or hovered and "icoHi" or "icoTab", 0.2)
 		end
 		onHover(hit, function()
 			hovered = true
@@ -6290,7 +6295,7 @@ function Mochi.CreateWindow(self, o)
 		local btn = button(tab.Bottom and navBot or nav, { Name = tab.Title, Size = UDim2.new(1, 0, 0, W._rowH) })
 		paint(btn, "BackgroundColor3", "hover")
 		corner(btn, 10)
-		local ic = Icon(btn, tab.Icon, 18, "sub")
+		local ic = Icon(btn, tab.Icon, 18, "icoTab")
 		ic.Frame.AnchorPoint = Vector2.new(0, 0.5)
 		ic.Frame.Position = UDim2.new(0, W.Collapsed and 12 or 10, 0.5, 0)
 		local lbl = label(btn, {
@@ -6308,7 +6313,7 @@ function Mochi.CreateWindow(self, o)
 			local on = tab.Active
 			paint(btn, "BackgroundTransparency", hovered and not on and invA("hoverA") or 1, 0.15)
 			paint(lbl, "TextColor3", (on or hovered) and "text" or "sub", 0.15)
-			ic.SetColor(on and "accText" or hovered and "text" or "sub", 0.15)
+			ic.SetColor(on and "icoOn" or hovered and "icoHi" or "icoTab", 0.15)
 		end
 		local function setActive(on)
 			tab.Active = on
@@ -6482,7 +6487,7 @@ function Mochi.CreateWindow(self, o)
 			if it._sr then
 				local on = j == W._pickRow
 				paint(it._sr.slot, "BackgroundTransparency", on and invA("tintA") or 1)
-				it._sr.icon.SetColor(on and "accText" or "sub")
+				it._sr.icon.SetColor(on and "icoOn" or "icoTab")
 			end
 		end
 	end
@@ -6491,7 +6496,7 @@ function Mochi.CreateWindow(self, o)
 		local b = button(results, { Name = it.title, Size = UDim2.new(1, 0, 0, 44) })
 		paint(b, "BackgroundColor3", "tint")
 		corner(b, 10)
-		local ic = Icon(b, it.icon or it.tab.Icon, 18, "sub")
+		local ic = Icon(b, it.icon or it.tab.Icon, 18, "icoTab")
 		ic.Frame.AnchorPoint = Vector2.new(0, 0.5)
 		ic.Frame.Position = UDim2.new(0, 11, 0.5, 0)
 		local title = label(b, {
@@ -6572,7 +6577,7 @@ function Mochi.CreateWindow(self, o)
 				paint(sr.title, "Text", function(T) return highlight(it.title, sr.word, T.accText) end)
 				local on = i == W._pickRow
 				paint(sr.slot, "BackgroundTransparency", on and invA("tintA") or 1)
-				sr.icon.SetColor(on and "accText" or "sub")
+				sr.icon.SetColor(on and "icoOn" or "icoTab")
 			end
 		end
 	end
