@@ -1,5 +1,5 @@
 local Mochi = {
-	Version = "2.0.3",
+	Version = "2.1.0",
 	Themes = { "Mochi", "Sakura", "Matcha", "Ube", "Hojicha", "Yuzu" },
 	ThemePreviews = {
 		Mochi = { bg = "#14101d", panel = "#1a1525", el = "#1d1926", a1 = "#ff8fcf", a2 = "#a78bfa", text = "#f7f1ff" },
@@ -490,6 +490,10 @@ HAS.inner = pcall(function()
 	o.BorderStrokePosition = Enum.BorderStrokePosition.Inner
 	o:Destroy()
 end)
+if X.identifyexecutor then
+	local ok, name = pcall(X.identifyexecutor)
+	if ok and tostring(name):lower():find("spellex", 1, true) then HAS.path, HAS.radial = false, false end
+end
 local function corner(o, r)
 	local u = r
 	if typeof(r) ~= "UDim" then
@@ -940,6 +944,7 @@ local ICONS = {
 	x = [[<path d="M18 6 6 18"/><path d="m6 6 12 12"/>]],
 	["chevron-right"] = [[<path d="m9 18 6-6-6-6"/>]],
 	["chevron-down"] = [[<path d="m6 9 6 6 6-6"/>]],
+	click = [[<path d="M6.5 0.6 7.7 4.1"/><path d="M0.6 6.5 4.1 7.7"/><path d="M1.6 1.6 4.1 4.1"/>]],
 	check = [[<path d="M20 6 9 17l-5-5"/>]],
 	search = [[<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>]],
 	["panel-left"] = [[<rect width="18" height="18" x="3" y="3" rx="3"/><path d="M9 3v18"/>]],
@@ -1537,11 +1542,18 @@ function Icon(parent, name, size, color, opts)
 	local I = { Frame = f }
 	f = frame(f, { Name = "IconDrawing", Size = UDim2.fromScale(1, 1) })
 	Mochi._drawn = Mochi._drawn + 1
+	local under = nil
+	if name == "click" then
+		local at = frame(f, { Position = UDim2.fromScale(0.28, 0.28), Size = UDim2.fromScale(0.74, 0.74) })
+		local px, arrow = size * 0.74 / 24, iconShapes("pointer")
+		under = HAS.path and drawLines(at, arrow, px, color or "text", opts.Alpha or 1) or draw(at, { 0, 0, 24, 24 }, px, arrow, color or "text", opts.Alpha or 1)
+	end
 	if HAS.path then
 		parts = drawLines(f, shapes, size / 24, color or "text", opts.Alpha or 1)
 	else
 		parts = draw(f, { 0, 0, 24, 24 }, size / 24, shapes, color or "text", opts.Alpha or 1)
 	end
+	for _, p in ipairs(under or {}) do parts[#parts + 1] = p end
 	function I.SetColor(c, t)
 		for _, p in ipairs(parts) do paint(p[1], p[2], c, t) end
 	end
@@ -2374,7 +2386,9 @@ do
 		for i = #W._rows, 1, -1 do
 			local r = W._rows[i]
 			local kid = kidOf(page, r.slot)
-			if kid then
+			if kid and r.fold and r.fold.hidden() then
+				kid = nil
+			elseif kid then
 				L.rows[#L.rows + 1] = { slot = r.slot, card = r.card, pad = r.pad, kid = kid, off = 0 }
 			elseif r.slot.Parent == nil and r.shown then
 				table.remove(W._rows, i)
@@ -2556,6 +2570,312 @@ do
 		W._barNow()
 	end
 end
+Mochi._stripAt = { high = 36, most = 40, sections = 3, longer = 1.25 }
+function Mochi._strip(W)
+	local L, pages = Mochi._stripAt, W._pages
+	local open, pin, pinY, glide = nil, nil, 0, nil
+	W._stripH = 0
+	local function scale() return math.max(0.01, W._top.AbsoluteSize.Y / W._top.Size.Y.Offset) end
+	local function high() return math.clamp(math.ceil(30 / scale() - 0.01), L.high, L.most) end
+	local function named(tab)
+		local list = {}
+		for _, s in ipairs(tab._sections) do
+			if s.Title ~= "" and s._frame.Visible and #s._frame:GetChildren() > 2 then list[#list + 1] = s end
+		end
+		return list
+	end
+	local function here(S)
+		local page, best = S.tab._page, S.items[1]
+		local far = page.AbsoluteCanvasSize.Y - page.AbsoluteSize.Y
+		if far > 2 and page.CanvasPosition.Y >= far - 2 then return S.items[#S.items] end
+		local line = page.AbsolutePosition.Y + 44 * scale()
+		for _, it in ipairs(S.items) do
+			if it.sec._frame.AbsolutePosition.Y <= line then best = it end
+		end
+		return best
+	end
+	local function fades(S)
+		local x, w = S.list.CanvasPosition.X / scale(), S.list.AbsoluteSize.X / scale()
+		for _, it in ipairs(S.items) do
+			local sight = math.min(it.x + it.w, x + w) - math.max(it.x, x)
+			it.label.TextTransparency = 1 - math.clamp(sight / math.max(it.w, 1), 0, 1) ^ 0.7
+		end
+	end
+	local function sight(S)
+		local x, w, it = S.list.CanvasPosition.X / scale(), S.list.AbsoluteSize.X / scale(), S.now
+		S.kept = it ~= nil and it.x >= x - 1 and it.x + it.w <= x + w + 1
+	end
+	local function bring(S, t)
+		local it, k = S.now, scale()
+		if not it or S.touched() then return end
+		local x, w = S.list.CanvasPosition.X / k, S.list.AbsoluteSize.X / k
+		local to = math.clamp(x, it.x + it.w + 56 - w, math.max(it.x - 56, it.x + it.w + 56 - w))
+		to = math.clamp(to, 0, math.max(0, S.wide - w))
+		if S.slide then S.slide:Cancel() end
+		S.slide = nil
+		if math.abs(to - x) > 0.5 then S.slide = tw(S.list, t, { CanvasPosition = Vector2.new(to * k, 0) }) end
+		S.kept = true
+	end
+	local function look(it, t) paint(it.label, "TextColor3", (it == it.S.now or it.over) and "text" or "sub", t) end
+	local function mark(S, it, t)
+		if it == S.now then return end
+		local old = S.now
+		S.now = it
+		if old then look(old, t > 0 and 0.15 or 0) end
+		look(it, t > 0 and 0.15 or 0)
+		tw(S.line, t, { Position = UDim2.fromOffset(it.x, S.high - 9), Size = UDim2.fromOffset(it.w, 2) })
+		bring(S, t)
+	end
+	local function lay(S)
+		local k, all = scale(), 0
+		for _, it in ipairs(S.items) do
+			local seen = it.label.TextBounds.X / k
+			it.w = math.ceil(seen > 1 and seen or measure(it.sec.Title, F_BODY, 12).X)
+			all = all + it.w
+		end
+		local room, gap = S.list.AbsoluteSize.X / k, 22
+		if room > 1 and all + gap * (#S.items - 1) + 4 > room then
+			for _, g in ipairs({ 22, 21, 23, 20, 24, 19, 25, 18, 26, 17, 27, 28, 29, 30, 32, 34 }) do
+				local x, cut = 2, false
+				for _, it in ipairs(S.items) do
+					if room - x >= 14 and x + it.w - room >= 10 then cut = true end
+					x = x + it.w + g
+				end
+				if cut then gap = g break end
+			end
+		end
+		local x = 2
+		for _, it in ipairs(S.items) do
+			it.x = x
+			local half = math.ceil(gap / 2)
+			it.label.Position = UDim2.fromOffset(half, 6 + math.floor((S.high - L.high) / 2))
+			it.b.Position, it.b.Size = UDim2.fromOffset(x - half, 0), UDim2.fromOffset(it.w + half * 2, S.high)
+			x = x + it.w + gap
+		end
+		S.wide = x - gap + 2
+		S.list.CanvasSize = UDim2.fromOffset(S.wide, 0)
+		if S.now then tw(S.line, 0, { Position = UDim2.fromOffset(S.now.x, S.high - 9), Size = UDim2.fromOffset(S.now.w, 2) }) end
+	end
+	local function halt()
+		if glide then glide() end
+	end
+	W._stripHalt = halt
+	local function go(S, it)
+		halt()
+		W.ClosePopup()
+		local page = S.tab._page
+		local far = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteSize.Y)
+		local top = it.sec._frame
+		for _, o in ipairs(page:GetChildren()) do
+			if o:IsA("GuiObject") and o.Visible and o.LayoutOrder < top.LayoutOrder then top = o end
+		end
+		local y = math.clamp(it.sec._frame.AbsolutePosition.Y - top.AbsolutePosition.Y, 0, far)
+		pin, pinY = it, y / scale()
+		mark(S, it, 0.25)
+		local rolls = os.clock() - (W._movedAt or 0) < 0.15 or UserInputService:GetLastInputType() == TOUCH
+		if math.abs(y - page.CanvasPosition.Y) < 1 and not rolls then return end
+		local move = tw(page, 0.4, { CanvasPosition = Vector2.new(0, y) })
+		local on = {}
+		local function stop(cut)
+			if glide == nil then return end
+			glide = nil
+			for _, c in ipairs(on) do c:Disconnect() end
+			if cut then
+				pin = nil
+				move:Cancel()
+			end
+		end
+		glide = function() stop(true) end
+		on[1] = UserInputService.InputChanged:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+			stop(true)
+			W._stripMoved()
+		end)
+		on[2] = UserInputService.InputBegan:Connect(function(input)
+			if input.UserInputType ~= TOUCH and input.UserInputType ~= MB1 then return end
+			stop(true)
+			W._stripMoved()
+		end)
+		on[3] = move.Completed:Connect(function(state)
+			if not rolls or state ~= Enum.PlaybackState.Completed then stop(false) end
+		end)
+		if rolls then
+			local from = os.clock()
+			on[4] = RunService.Heartbeat:Connect(function()
+				local t = os.clock() - from
+				if W.Destroyed or t > 0.9 then return stop(false) end
+				pcall(page.ClearInertialScrolling, page)
+				if move.PlaybackState == Enum.PlaybackState.Completed and math.abs(page.CanvasPosition.Y - y) > 0.5 then page.CanvasPosition = Vector2.new(0, y) end
+			end)
+		end
+	end
+	local function build(tab, list)
+		local S = { tab = tab, items = {}, high = high() }
+		S.room = frame(pages, { Name = "Strip", Size = UDim2.new(1, 0, 0, S.high), Visible = false, ZIndex = 2 })
+		S.list = make("ScrollingFrame", {
+			Name = "Names",
+			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(1, -18, 1, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 0,
+			ScrollBarImageTransparency = 1,
+			CanvasSize = UDim2.new(),
+			ScrollingDirection = Enum.ScrollingDirection.X,
+			Active = true,
+			Parent = S.room,
+		})
+		local finger, since = nil, 0
+		function S.touched()
+			if finger and (finger.UserInputState == Enum.UserInputState.End or finger.UserInputState == Enum.UserInputState.Cancel or os.clock() - since > 3) then finger = nil end
+			return finger ~= nil
+		end
+		local function held(input)
+			if input.UserInputType ~= TOUCH then return end
+			finger, since = input, os.clock()
+			if not S.slide then return end
+			S.slide:Cancel()
+			S.slide = nil
+		end
+		S.list.InputBegan:Connect(held)
+		for i, sec in ipairs(list) do
+			local b = button(S.list, { Name = sec.Title })
+			local it = { S = S, sec = sec, b = b, x = 0, w = 0 }
+			it.label = label(b, { Position = UDim2.fromOffset(11, 6), Size = UDim2.new(1, -11, 0, 16), Text = sec.Title, TextSize = 12, TextColor3 = "sub", TextXAlignment = LEFT })
+			S.items[i] = it
+			onHover(b, function() it.over = true look(it, 0.12) end, function() it.over = false look(it, 0.2) end)
+			local x = nil
+			b.InputBegan:Connect(function(input)
+				if input.UserInputType == TOUCH then
+					held(input)
+					x = b.AbsolutePosition.X
+				elseif input.UserInputType == MB1 then
+					x = nil
+				end
+			end)
+			b.Activated:Connect(function()
+				local was = x
+				x, finger = nil, nil
+				if open == S and (not was or math.abs(b.AbsolutePosition.X - was) <= 6) then go(S, it) end
+			end)
+		end
+		S.line = box(S.list, "acc1", { Name = "Line", Size = UDim2.fromOffset(0, 2), ZIndex = 2 })
+		corner(S.line, FULL)
+		lay(S)
+		local asked = false
+		local function again()
+			if asked or W.Destroyed then return end
+			asked = true
+			task.defer(function()
+				asked = false
+				if open ~= S or W.Destroyed then return end
+				local kept = S.kept
+				lay(S)
+				sight(S)
+				if kept and not S.kept then bring(S, 0) end
+				fades(S)
+			end)
+		end
+		for _, it in ipairs(S.items) do it.label:GetPropertyChangedSignal("TextBounds"):Connect(again) end
+		S.list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+			fades(S)
+			if not S.slide or S.slide.PlaybackState ~= Enum.PlaybackState.Playing then sight(S) end
+		end)
+		S.list:GetPropertyChangedSignal("AbsoluteSize"):Connect(again)
+		return S
+	end
+	local function same(S, list)
+		if #S.items ~= #list then return false end
+		for i, it in ipairs(S.items) do if it.sec ~= list[i] then return false end end
+		return true
+	end
+	local function close()
+		halt()
+		pin = nil
+		if open then open.room.Visible = false end
+		open = nil
+	end
+	function W._stripMoved()
+		local S = open
+		if not S or glide or W.Destroyed or W.Selected ~= S.tab or W._scrolled then return end
+		if pin and math.abs(S.tab._page.CanvasPosition.Y / scale() - pinY) <= 2 then return end
+		pin = nil
+		mark(S, here(S), 0.25)
+	end
+	local function decide(tab)
+		if tab == W._homeTab or tab.Icon == "home" or tab._noStrip then return close() end
+		local list = named(tab)
+		local stays = open ~= nil and open.tab == tab
+		if not stays and (#list < L.sections or tab._page.AbsoluteCanvasSize.Y <= pages.AbsoluteSize.Y * L.longer) then return close() end
+		if #list == 0 then return close() end
+		local S = tab._strip
+		local at = stays and S and S.list.CanvasPosition or Vector2.zero
+		local tall = high()
+		if S and S.high ~= tall then
+			S.high = tall
+			S.room.Size = UDim2.new(1, 0, 0, tall)
+			if open == S then lay(S) end
+		end
+		if S and open == S and same(S, list) then return end
+		close()
+		if S and not same(S, list) then
+			S.room:Destroy()
+			S = nil
+		end
+		S = S or build(tab, list)
+		tab._strip, open = S, S
+		S.now = nil
+		S.room.Visible = true
+		lay(S)
+		for _, it in ipairs(S.items) do
+			it.over = false
+			look(it, 0)
+		end
+		if stays then S.list.CanvasPosition = at end
+		mark(S, here(S), 0)
+		fades(S)
+	end
+	function W._stripFor(tab)
+		local ok, err = pcall(decide, tab)
+		if not ok then
+			pcall(close)
+			tab._noStrip = true
+			warn("[Mochi] strip: " .. tostring(err))
+		end
+		W._stripH = open and open.high or 0
+		tab._stripOn = open ~= nil
+		return W._stripH
+	end
+	function W._pageRoom(tab)
+		local s = W._pageSize()
+		if not tab._stripOn or s.Y.Offset <= L.most then return s end
+		return UDim2.fromOffset(s.X.Offset, s.Y.Offset - high())
+	end
+	function W._stripAgain(tab)
+		if W.Destroyed or W.Selected ~= tab then return end
+		local was, is = W._stripH, W._stripFor(tab)
+		if was == is then return W._stripMoved() end
+		tab._page.Size = UDim2.new(1, 0, 1, -is)
+		tab._page.Position = UDim2.fromOffset(0, tab._page.Position.Y.Offset - was + is)
+		tw(tab._page, 0.3, { Position = UDim2.fromOffset(0, is) })
+		W._barNow()
+	end
+	function W._stripAsk(tab)
+		if W.Selected ~= tab or tab._stripAsks then return end
+		tab._stripAsks = true
+		task.delay(0.3, function()
+			tab._stripAsks = nil
+			if W.Destroyed then return end
+			for _, s in ipairs(tab._sections) do
+				if s.Title ~= "" and not s._waits and #s._frame:GetChildren() <= 2 then
+					s._waits = true
+					s._frame.ChildAdded:Once(function() W._stripAsk(tab) end)
+				end
+			end
+			W._stripAgain(tab)
+		end)
+	end
+end
 function Mochi._art(slot, name, w, h, r)
 	local clip = frame(slot, { Name = name, Size = UDim2.fromScale(1, 1), ClipsDescendants = true })
 	local g = make("CanvasGroup", { Name = "Drawing", AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1, Parent = clip })
@@ -2687,7 +3007,9 @@ local function buildRow(W, ctx, o, kind, opts)
 	end
 	R.Locked = locked
 	local parent, first
-	if opts.Fill then
+	if opts.In then
+		parent, first = opts.In, true
+	elseif opts.Fill then
 		parent, first = ctx.block(), true
 	else
 		parent, first = ctx.card()
@@ -2723,7 +3045,7 @@ local function buildRow(W, ctx, o, kind, opts)
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = line,
 	})
-	R._slot, R._card = slot, card
+	R._slot, R._card, R._fold = slot, card, ctx.fold
 	local iconCut, icon = 0, nil
 	if o.Icon then
 		iconCut = 18 + 11
@@ -2807,7 +3129,7 @@ local function buildRow(W, ctx, o, kind, opts)
 		Visible = R.Description ~= "",
 	})
 	make("UIPadding", { PaddingBottom = UDim.new(0, 2), Parent = descL })
-	R._titleL, R._descL, R._icon = titleL, descL, icon
+	R._titleL, R._descL, R._icon, R._badges = titleL, descL, icon, badges
 	W._rowTexts[#W._rowTexts + 1] = { o = text, title = titleL }
 	function R._room(p, props)
 		if not locked then return frame(p, props) end
@@ -2852,7 +3174,7 @@ local function buildRow(W, ctx, o, kind, opts)
 	end
 	if opts.Hover ~= false then
 		onHover(slot, function()
-			paint(card, "BackgroundTransparency", invA("hoverA"), 0.12)
+			if not ctx.quiet then paint(card, "BackgroundTransparency", invA("hoverA"), 0.12) end
 			if opts.OnHover then opts.OnHover(true) end
 		end, function()
 			paint(card, "BackgroundTransparency", 1, 0.2)
@@ -2898,7 +3220,7 @@ local function buildRow(W, ctx, o, kind, opts)
 	end
 	function R.Finish()
 		slot.Parent = parent
-		W._rows[#W._rows + 1] = { slot = slot, card = card, pad = pad, shown = true }
+		W._rows[#W._rows + 1] = { slot = slot, card = card, pad = pad, shown = true, fold = ctx.fold }
 		if not locked then return end
 		if icon then icon.SetColor(function(T) return mix(grey(T.faint), 0.6, T.bg) end) end
 		local catcher = button(slot, { Name = "Locked", Size = UDim2.fromScale(1, 1), ZIndex = 30 })
@@ -2926,6 +3248,113 @@ Mochi._onWord = {
 	["Tiếng Việt"] = "%d bật", ["ไทย"] = "เปิด %d", ["Русский"] = "%d вкл.", ["Türkçe"] = "%d açık", ["中文 (简体)"] = "开启 %d", ["العربية"] = "%d مفعّل",
 }
 Mochi._tallies = {}
+Mochi._configWord = { ["Tiếng Việt"] = "Cấu hình", ["ไทย"] = "ตั้งค่า", ["Русский"] = "Настр.", ["Türkçe"] = "Ayarlar", ["中文 (简体)"] = "设置", ["العربية"] = "إعدادات" }
+function Mochi._drawer(W, tab, body, inner, up, R, key, first, look)
+	local D, tok = { open = false, first = first == true }, 0
+	W._drawerKeys[key] = (W._drawerKeys[key] or 0) + 1
+	if W._drawerKeys[key] > 1 then key = key .. " #" .. W._drawerKeys[key] end
+	function D.hidden() return not D.open or up ~= nil and up.hidden() end
+	local function scale() return math.max(0.01, W._top.AbsoluteSize.Y / W._top.Size.Y.Offset) end
+	local function rest()
+		body.AutomaticSize = D.open and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+		tw(body, 0, { Size = UDim2.new(1, 0, 0, 0) })
+		body.ClipsDescendants = false
+		body.Visible = D.open
+		tab._icons.changed()
+		Mochi._settle(W)
+	end
+	function D.set(on, still)
+		on = on == true
+		if on == D.open or W.Destroyed or on and R.Locked then return end
+		D.open = on
+		tok = tok + 1
+		local my = tok
+		if not on then
+			local at = W._popupAnchor()
+			if at and at:IsDescendantOf(body) then W.ClosePopup() end
+			if W._listenAt and W._listenAt:IsDescendantOf(body) then W._stopWaiting() end
+			local typing = UserInputService:GetFocusedTextBox()
+			if typing and typing:IsDescendantOf(body) then typing:ReleaseFocus() end
+		end
+		still = still or W.Selected ~= tab or not tab._page.Visible or up ~= nil and up.hidden()
+		look(on, still and 0 or 0.2)
+		if still then return rest() end
+		local from = body.Visible and body.AbsoluteSize.Y / scale() or 0
+		body.AutomaticSize = Enum.AutomaticSize.None
+		body.Size = UDim2.new(1, 0, 0, from)
+		body.ClipsDescendants, body.Visible = true, true
+		task.spawn(function()
+			if on then
+				for _ = 1, 2 do RunService.Heartbeat:Wait() end
+				if my ~= tok or W.Destroyed then return end
+				tab._icons.look()
+			end
+			tw(body, 0.2, { Size = UDim2.new(1, 0, 0, on and inner.AbsoluteSize.Y / scale() or 0) })
+			task.wait(0.22)
+			if my == tok and not W.Destroyed then rest() end
+		end)
+	end
+	function D.shut() return up ~= nil and up.shut() or R.Locked and R or nil end
+	function D.reveal()
+		local moved = up ~= nil and up.reveal()
+		if D.open then return moved end
+		D.set(true, true)
+		return true
+	end
+	function D.press()
+		D.set(not D.open)
+		W._leftOpen[key] = D.open
+		if not Mochi.SaveManager.Folder then W._openEarly[key] = D.open end
+		if W._openRead then Mochi._keepOpen(W) end
+	end
+	function D.start()
+		if not W._openRead then
+			if Mochi.SaveManager.Folder then
+				Mochi._readOpen(W)
+			elseif #W._drawers == 0 then
+				task.delay(3, function()
+					if not W._openRead and not W.Destroyed then Mochi._readOpen(W) end
+				end)
+			end
+		end
+		W._drawers[#W._drawers + 1] = D
+		D.key = key
+		local was = W._leftOpen[key]
+		if was == nil then was = D.first end
+		D.set(was, true)
+	end
+	return D
+end
+function Mochi._openFile(W) return (Mochi.SaveManager.Folder or W._dir or "MochiHub") .. "/open.json" end
+function Mochi._readOpen(W)
+	local before = W._leftOpen
+	W._openRead, W._leftOpen = true, {}
+	local text = fileRead(Mochi._openFile(W))
+	local ok, list = pcall(function() return game:GetService("HttpService"):JSONDecode(text) end)
+	for _, k in ipairs(text and ok and type(list) == "table" and list or {}) do
+		if type(k) == "string" then
+			if k:sub(1, 1) == "-" then W._leftOpen[k:sub(2)] = false else W._leftOpen[k] = true end
+		end
+	end
+	local early = next(W._openEarly) ~= nil
+	for k, v in pairs(W._openEarly) do W._leftOpen[k] = v end
+	if Mochi.SaveManager.Folder then W._openEarly = {} end
+	for _, D in ipairs(W._drawers) do
+		local on = W._leftOpen[D.key]
+		if on == nil and before[D.key] ~= nil then on = D.first end
+		if on ~= nil then D.set(on, true) end
+	end
+	if early then Mochi._keepOpen(W) end
+end
+function Mochi._keepOpen(W)
+	local first, list = {}, {}
+	for _, D in ipairs(W._drawers) do first[D.key] = D.first end
+	for k, v in pairs(W._leftOpen) do
+		if v and not first[k] then list[#list + 1] = k elseif not v and first[k] ~= false then list[#list + 1] = "-" .. k end
+	end
+	table.sort(list)
+	pcall(function() fileWrite(Mochi._openFile(W), game:GetService("HttpService"):JSONEncode(list)) end)
+end
 local function sectionHeader(page, title, order)
 	local h = frame(page, { Name = "Header", Size = UDim2.new(1, 0, 0, 17), LayoutOrder = order })
 	local t = label(h, {
@@ -3045,7 +3474,7 @@ local function toSet(v)
 	end
 	return set
 end
-local function containerAPI(owner, W, holder, tab, section, countL)
+local function containerAPI(owner, W, holder, tab, section, countL, inn)
 	local n = 0
 	local group, rows = nil, 0
 	local toggles = {}
@@ -3054,10 +3483,11 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 		tab = tab,
 		section = section,
 		next = function()
-			n = n + 1
+			n = n + 2
 			return n
 		end,
-		count = function() return n end,
+		fold = inn and inn.D or nil,
+		quiet = inn and inn.quiet,
 	}
 	owner._ctx = ctx
 	owner._made = {}
@@ -3068,6 +3498,10 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 	function ctx.only(count) return ctx.elements == count end
 	ctx.elements = 0
 	function ctx.card()
+		if inn then
+			rows = rows + 1
+			return holder, rows == 1 and not inn.line
+		end
 		if not group then
 			group = softCard(holder, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = ctx.next() })
 			make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = group })
@@ -3078,6 +3512,13 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 	end
 	function ctx.block()
 		group = nil
+		if inn then
+			rows = rows + 1
+			local room = frame(holder, { Name = "Room", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = ctx.next() })
+			local by = UDim.new(0, 8)
+			make("UIPadding", { PaddingTop = by, PaddingBottom = by, PaddingLeft = by, PaddingRight = by, Parent = room })
+			return room
+		end
 		return holder
 	end
 	local function tally()
@@ -3089,6 +3530,47 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 		countL.Text = on > 0 and string.format(Mochi._onWord[Mochi._language or ""] or "%d on", on) or ""
 	end
 	Mochi._tallies[#Mochi._tallies + 1] = tally
+	local function count(obj, told)
+		if not countL then return end
+		toggles[#toggles + 1] = obj
+		told[#told + 1] = tally
+		if inn and inn.count then inn.count(obj, told) end
+	end
+	owner.AddFold = method(owner, function(o)
+		o = o or {}
+		if inn then return owner end
+		ctx.block()
+		local card = softCard(holder, { Name = "Fold", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = ctx.next() })
+		make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = card })
+		local D
+		local R = buildRow(W, ctx, o, "Fold", { Click = true, In = card, OnClick = function() D.press() end })
+		local right = R.Right(16, 16)
+		local chev = Icon(right, "chevron-down", 16, "sub")
+		chev.Frame.AnchorPoint, chev.Frame.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+		local on = label(right, { Size = UDim2.new(1, -24, 1, 0), Text = "", TextSize = 11, TextColor3 = "accText", TextXAlignment = Enum.TextXAlignment.Right })
+		local function lit(t) R.SetOn(on.Text ~= "" or D ~= nil and D.open, t ~= 0) end
+		local function room()
+			R.Right(on.Text == "" and 16 or math.ceil(measure(on.Text, F_BODY, 11).X) + 26, 16)
+			lit(0)
+		end
+		on:GetPropertyChangedSignal("Text"):Connect(room)
+		on:GetPropertyChangedSignal("FontFace"):Connect(room)
+		R.Finish()
+		local body = frame(card, { Name = "Body", Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 2 ^ 30, Visible = false })
+		local list = frame(body, { Name = "Features", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+		make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+		local under = (section and section ~= "" and section .. ", " or "") .. R.Title
+		D = Mochi._drawer(W, tab, body, list, nil, R, o.Id and "fold " .. tostring(o.Id) or "tab " .. tab.Title .. ", " .. under, o.Open == true, function(open, t)
+			tw(chev.Frame, t, { Rotation = open and 180 or 0 })
+			lit(t)
+		end)
+		local fold = textApi(R)
+		fold.SetOpen = method(fold, function(v) D.set(v and true or false) end)
+		fold.IsOpen = method(fold, function() return D.open end)
+		containerAPI(fold, W, list, tab, under, on, { D = D, line = true, count = count })
+		D.start()
+		return fold
+	end)
 	owner.AddParagraph = method(owner, function(o)
 		o = o or {}
 		local kind = o.Type and string.lower(tostring(o.Type)) or nil
@@ -3106,19 +3588,18 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 		o = o or {}
 		local primary = o.Style == "Primary" and not o.Locked
 		local accent = o.Style == "Accent" and not o.Locked
-		local chev, lift = nil, nil
+		local mark, lift = nil, nil
 		local R = buildRow(W, ctx, o, "Button", {
 			Click = true,
 			OnClick = function() safeCall(o.Callback) end,
 			Hover = not (accent or primary),
 			Fill = accent,
 			Color = accent and "onAcc" or primary and "icoOn" or nil,
-			OnHover = function(on)
-				tw(chev.Frame, 0.25, { Position = UDim2.fromOffset(on and 3 or 0, 0) })
-				chev.SetColor(on and "sub" or "faint", 0.2)
-			end,
+			OnHover = function(on) mark.SetColor(on and "sub" or "icoRow", 0.2) end,
 		})
-		chev = Icon(R.Right(16, 16), "chevron-right", 16, accent and "onAcc" or primary and "icoOn" or "faint")
+		local wide = R.Locked and 16 or 18
+		mark = Icon(R.Right(16, 16), "click", wide, accent and "onAcc" or primary and "icoOn" or "icoRow")
+		mark.Frame.Position = UDim2.fromOffset(16 - wide, (16 - wide) / 2)
 		if accent then
 			R._card.BackgroundTransparency = 0
 			sheen(R._card, "acc1")
@@ -3135,14 +3616,12 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 		if accent or primary then
 			onHover(R._card, function()
 				if lift then tw(lift, 0.15, { BackgroundTransparency = 0.88 }) else paint(R._card, "BackgroundTransparency", invA("tintA"), 0.12) end
-				tw(chev.Frame, 0.25, { Position = UDim2.fromOffset(3, 0) })
 			end, function()
 				if lift then
 					tw(lift, 0.15, { BackgroundTransparency = 1 })
 				else
 					paint(R._card, "BackgroundTransparency", function(T) return 1 - T.tintA * 0.6 end, 0.2)
 				end
-				tw(chev.Frame, 0.25, { Position = UDim2.fromOffset(0, 0) })
 			end)
 		end
 		R.Finish()
@@ -3158,7 +3637,7 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 			OnClick = function() obj.SetValue(not obj.Value) end,
 		})
 		if id == "CompactSidebar" then W._interfaceSec = owner end
-		local trk, ts = well(R.Right(42, 24), { Name = "Switch", Size = UDim2.fromOffset(42, 24) }, 12)
+		local trk, ts = well(R.Right(42, 24), { Name = "Switch", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(42, 24) }, 12)
 		local onBg = frame(trk, { Size = UDim2.fromScale(1, 1) })
 		corner(onBg, 12)
 		blend(onBg, "acc1", "acc2")
@@ -3172,20 +3651,102 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 			R.SetOn(on, animate)
 		end
 		obj = register(id, textApi(R, { Type = "Toggle", Value = o.Default == true, Callback = o.Callback }))
-		if not R.Locked then toggles[#toggles + 1] = obj end
+		local told = {}
+		if not R.Locked then count(obj, told) end
 		local drawn = obj.Value
 		obj.SetValue = method(obj, function(v, silent)
 			obj.Value = v and true or false
 			if obj.Value ~= drawn then
 				drawn = obj.Value
 				look(drawn, W.Selected ~= nil and R._slot:IsDescendantOf(W.Selected._page))
-				tally()
+				for _, f in ipairs(told) do f() end
 			end
 			if not silent then fire(obj) end
 		end)
 		look(obj.Value, false)
-		tally()
+		for _, f in ipairs(told) do f() end
 		R.Finish()
+		local settings
+		obj.AddSettings = method(obj, function()
+			if settings then return settings end
+			if ctx.quiet then return owner end
+			local D
+			local soft = function(T) return T.wellA * 0.5 end
+			local right = R.Right(100, 26)
+			local hit = button(right, { Name = "Config", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -6, 0.5, 0), Size = UDim2.new(1, -(42 + 13) + 12, 0, 44), ZIndex = 2 })
+			local pill = box(hit, "well", { Name = "Pill", AnchorPoint = C, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -12, 0, 26) }, soft)
+			corner(pill, 7)
+			local gear, chev = Icon(pill, "settings", 13, "faint"), Icon(pill, "chevron-down", 12, "faint")
+			gear.Frame.AnchorPoint, gear.Frame.Position = Vector2.new(0, 0.5), UDim2.new(0, 9, 0.5, 0)
+			chev.Frame.AnchorPoint, chev.Frame.Position = Vector2.new(1, 0.5), UDim2.new(1, -9, 0.5, 0)
+			local word = label(pill, { Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -28 - 25, 1, 0), Text = "", TextSize = 11, TextColor3 = "faint", TextXAlignment = LEFT })
+			local hov = false
+			local function tint(t)
+				local open = D ~= nil and D.open
+				gear.SetColor(open and "icoOn" or hov and "sub" or "faint", t)
+				chev.SetColor(hov and "sub" or "faint", t)
+				paint(word, "TextColor3", (open or hov) and "sub" or "faint", t)
+				paint(pill, "BackgroundTransparency", function(T) return 1 - T.wellA * (hov and 0.8 or 0.5) end, t)
+			end
+			onHover(hit, function() hov = true tint(0.12) end, function() hov = false tint(0.2) end)
+			local list = R._slot.Parent or frame(nil, {})
+			local body = frame(list, { Name = "Settings", Size = UDim2.new(1, 0, 0, 0), LayoutOrder = R._slot.LayoutOrder + 1, Visible = false })
+			local room = frame(body, { Name = "Room", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+			local band = frame(room, { Name = "Band", Size = UDim2.new(1, 0, 0, 0), ClipsDescendants = true })
+			local fill = box(band, "well", { Name = "Fill", Size = UDim2.new(1, 0, 0, 0) }, soft)
+			local curve = corner(fill, 15)
+			local round = curve.CornerRadius.Offset
+			local dark = frame(room, { Name = "Rows", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y })
+			make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = dark })
+			local last, more = true, nil
+			for _, x in ipairs(list:GetChildren()) do
+				if x:IsA("GuiObject") and x.LayoutOrder > body.LayoutOrder then last = false break end
+			end
+			local function ends()
+				local h = dark.AbsoluteSize.Y / math.max(0.01, W._top.AbsoluteSize.Y / W._top.Size.Y.Offset)
+				local up = last and round or 0
+				band.Size, curve.CornerRadius = UDim2.new(1, 0, 0, h), UDim.new(0, up)
+				fill.Position, fill.Size = UDim2.fromOffset(0, -up), UDim2.new(1, 0, 0, h + up)
+			end
+			if last then
+				more = list.ChildAdded:Connect(function(x)
+					if not last or not x:IsA("GuiObject") or x.LayoutOrder <= body.LayoutOrder then return end
+					last = false
+					more:Disconnect()
+					ends()
+				end)
+			end
+			dark:GetPropertyChangedSignal("AbsoluteSize"):Connect(ends)
+			ends()
+			local under = (section and section ~= "" and section .. ", " or "") .. R.Title
+			D = Mochi._drawer(W, tab, body, room, ctx.fold, R, id ~= nil and "config " .. tostring(id) or "tab " .. tab.Title .. ", " .. under .. ", config", false, function(open, t)
+				tw(chev.Frame, t, { Rotation = open and 180 or 0 })
+				tint(t)
+			end)
+			W._press(hit, function() if not R.Locked then D.press() elseif R._deny then R._deny() end end)
+			settings = {}
+			containerAPI(settings, W, dark, tab, under, nil, { D = D, quiet = true })
+			settings.SetOpen = method(settings, function(v) D.set(v and true or false) end)
+			settings.IsOpen = method(settings, function() return D.open end)
+			local width
+			local function fit(w)
+				width = w or width
+				local text = Mochi._configWord[Mochi._language or ""] or "Config"
+				local long = 28 + math.ceil(measure(text, F_BODY, 11).X) + 1 + 6 + 12 + 9
+				local left = (width or 518) - 27 - (o.Icon and 29 or 0) - (long + 13 + 42) - 11
+				local tight = left < math.max(measure(R.Title, F_BODY, 13).X + 2 + R._badges, R.Description ~= "" and 118 or 0)
+				word.Text = tight and "" or text
+				R.Right((tight and 9 + 13 + 6 + 12 + 9 or long) + 13 + 42, 26)
+			end
+			Mochi._tallies[#Mochi._tallies + 1] = fit
+			word:GetPropertyChangedSignal("FontFace"):Connect(function() fit() end)
+			R._titleL:GetPropertyChangedSignal("Text"):Connect(function() fit() end)
+			fit()
+			onWidth(W, R._slot, fit)
+			tint(0)
+			D.start()
+			return settings
+		end)
 		return obj
 	end)
 	owner.AddBanner = method(owner, function(o)
@@ -3731,7 +4292,7 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 			capL.TextTransparency = 0
 			if on then
 				if W._listenStop and W._listenStop ~= stopMe then W._listenStop() end
-				W._listenStop = stopMe
+				W._listenStop, W._listenAt = stopMe, R._slot
 				blinkT = loopTween(capL, 0.5, { TextTransparency = 0.55 })
 				W._listening = function(name)
 					listen(false)
@@ -4397,7 +4958,7 @@ local function containerAPI(owner, W, holder, tab, section, countL)
 		o = o or {}
 		ctx.elements = ctx.elements + 1
 		local grid = frame(ctx.block(), { Name = "Theme", Size = UDim2.new(1, 0, 0, 154), LayoutOrder = ctx.next() })
-		local R = { Title = tostring(o.Title or "Theme"), Description = tostring(o.Description or ""), _slot = grid }
+		local R = { Title = tostring(o.Title or "Theme"), Description = tostring(o.Description or ""), _slot = grid, _fold = ctx.fold }
 		W._index[#W._index + 1] = { title = R.Title, desc = R.Description, type = "Theme", R = R, icon = o.Icon, tab = tab, section = section }
 		local cards = {}
 		local obj = nil
@@ -4563,6 +5124,8 @@ function Mochi.CreateWindow(self, o)
 		Options = Mochi.Options,
 		_dir = dir,
 		_index = {},
+		_drawers = {}, _drawerKeys = {},
+		_leftOpen = {}, _openEarly = {},
 		_searching = false,
 		_keybinds = {},
 		_rowTexts = {},
@@ -4877,7 +5440,7 @@ function Mochi.CreateWindow(self, o)
 			while W._gripTo and W._catchUp == my and not W.Destroyed do task.wait(0.1) end
 			for _, t in ipairs(W.Tabs) do
 				if W._catchUp ~= my or W.Destroyed then return end
-				local now = W._pageSize()
+				local now = W._pageRoom(t)
 				if t ~= W.Selected and t._page.Size ~= now then
 					t._page.Size = now
 					for _ = 1, 3 do RunService.Heartbeat:Wait() end
@@ -5102,6 +5665,7 @@ function Mochi.CreateWindow(self, o)
 		local k = Mochi._uiScale[name] / Mochi._uiScale[W.UISize]
 		W.UISize = name
 		W.ClosePopup()
+		W._stripHalt()
 		local scrolled, before = {}, W._scrolled or {}
 		for _, t in ipairs(W.Tabs) do scrolled[t._page] = (before[t._page] or t._page.CanvasPosition.Y) * k end
 		if W._nav then scrolled[W._nav] = (before[W._nav] or W._nav.CanvasPosition.Y) * k end
@@ -5128,6 +5692,7 @@ function Mochi.CreateWindow(self, o)
 		task.spawn(function()
 			RunService.Heartbeat:Wait()
 			if W.Destroyed or W._scrolled ~= scrolled then return end
+			W._stripAgain(W.Selected)
 			W._scrolled = nil
 			for o, y in pairs(scrolled) do
 				if y > 0 then o.CanvasPosition = Vector2.new(0, y) end
@@ -6186,7 +6751,7 @@ function Mochi.CreateWindow(self, o)
 		function W._pageEnter(page)
 			enterTok = enterTok + 1
 			local my = enterTok
-			tw(page, 0, { Position = UDim2.fromOffset(0, 10) })
+			tw(page, 0, { Position = UDim2.fromOffset(0, W._stripH + 10) })
 			pageCover.Visible = W.Background == "Plain"
 			local sw = 1 + (W.Collapsed and SIDE_W_MIN or SIDE_W)
 			glow.Position = UDim2.fromOffset(-sw, -(1 + TOP_H))
@@ -6195,10 +6760,10 @@ function Mochi.CreateWindow(self, o)
 			tw(glow, 0, { BackgroundTransparency = W.Transparent and 1 or 0 })
 			Mochi._nextFrame(function()
 				if my ~= enterTok then
-					page.Position = UDim2.fromOffset(0, 0)
+					page.Position = UDim2.fromOffset(0, W._stripH)
 					return
 				end
-				tw(page, 0.3, { Position = UDim2.fromOffset(0, 0) })
+				tw(page, 0.3, { Position = UDim2.fromOffset(0, W._stripH) })
 				tw(fill, 0.3, { BackgroundTransparency = 1 })
 				tw(glow, 0.3, { BackgroundTransparency = 1 })
 				task.delay(0.3, function()
@@ -6251,7 +6816,7 @@ function Mochi.CreateWindow(self, o)
 			local h, all = page.AbsoluteSize.Y / k, page.AbsoluteCanvasSize.Y / k
 			local show = all - h > 1 and h > 60 and (t ~= W._homeTab or W._homeLong == true)
 			track = h - 4 - 20
-			put(show, 5, TOP_H + 4, track, h / math.max(all, 1), page.CanvasPosition.Y / k / math.max(all - h, 1), page ~= shown or W._gripTo ~= nil or W._live ~= nil)
+			put(show, 5, TOP_H + W._stripH + 4, track, h / math.max(all, 1), page.CanvasPosition.Y / k / math.max(all - h, 1), page ~= shown or W._gripTo ~= nil or W._live ~= nil)
 			shown = page
 			len = bar.Size.Y.Offset
 			grab.Visible = show and UserInputService.MouseEnabled
@@ -6304,6 +6869,7 @@ function Mochi.CreateWindow(self, o)
 			where(nil)
 		end))
 	end
+	Mochi._strip(W)
 	function W.AddTab(a, b)
 		local d = arg1(a, b) or {}
 		local tab = {
@@ -6312,6 +6878,7 @@ function Mochi.CreateWindow(self, o)
 			Description = d.Description and tostring(d.Description) or "",
 			Bottom = d.Bottom == true,
 			Active = false,
+			_noStrip = d.Strip == false,
 			_sections = {},
 		}
 		local btn = button(tab.Bottom and navBot or nav, { Name = tab.Title, Size = UDim2.new(1, 0, 0, W._rowH) })
@@ -6377,12 +6944,16 @@ function Mochi.CreateWindow(self, o)
 			W._movedAt = os.clock()
 			if W._live then W._live.moves = true end
 			W.ClosePopup()
-			if W.Selected == tab then W._barNow() end
+			if W.Selected == tab then
+				W._barNow()
+				W._stripMoved()
+			end
 		end)
 		page:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
 			if W.Selected ~= tab then return end
 			Mochi._settle(W)
 			W._barNow()
+			W._stripMoved()
 		end)
 		page:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
 			if W.Selected == tab then W._barNow() end
@@ -6399,6 +6970,7 @@ function Mochi.CreateWindow(self, o)
 			header.Visible = title ~= ""
 			local sec = { Title = title, _frame = group }
 			tab._sections[#tab._sections + 1] = sec
+			W._stripAsk(tab)
 			return containerAPI(sec, W, group, tab, title, count)
 		end)
 		tab._btn, tab._page, tab._setActive = btn, page, setActive
@@ -6441,18 +7013,19 @@ function Mochi.CreateWindow(self, o)
 		for _, x in ipairs(W.Tabs) do
 			if x ~= t and x.Active then x._setActive(false) end
 			if x ~= t then
-				if x._page.Visible then x._page.Size = W._pageSize() end
+				if x._page.Visible then x._page.Size = W._pageRoom(x) end
 				x._page.Visible = false
 				x._page.Parent = W._shelf
 			end
 		end
-		t._page.Size, t._page.Parent = UDim2.fromScale(1, 1), pages
+		t._page.Size, t._page.Parent = UDim2.new(1, 0, 1, -W._stripFor(t)), pages
 		t._icons.look()
 		t._page.Visible = true
 		t._icons.changed()
 		Mochi._fitPage(W, t._page)
 		t._setActive(true)
 		W._setHeader(t.Title, t.Description)
+		Mochi._nextFrame(function() W._stripAgain(t) end)
 		W._pageEnter(t._page)
 		local first = W.Selected == nil
 		W.Selected = t
@@ -6675,16 +7248,22 @@ function Mochi.CreateWindow(self, o)
 		W._pickedAt = os.clock()
 		clearSearch()
 		W.SelectTab(it.tab)
+		local R = it.R
+		local shut = R._fold and R._fold.shut()
+		R = shut or R
+		local opened = R._fold ~= nil and R._fold.reveal()
+		R = shut or R
 		task.spawn(function()
-			RunService.Heartbeat:Wait()
+			for _ = 1, opened and 3 or 1 do RunService.Heartbeat:Wait() end
 			if W.Destroyed then return end
+			W._stripAgain(it.tab)
 			local page = it.tab._page
-			local slot = it.R._slot
+			local slot = R._slot
 			local delta = (slot.AbsolutePosition.Y + slot.AbsoluteSize.Y / 2) - (page.AbsolutePosition.Y + page.AbsoluteSize.Y / 2)
-			local maxY = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)
+			local maxY = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteSize.Y)
 			local y = math.clamp(page.CanvasPosition.Y + delta, 0, maxY)
 			tw(page, 0.45, { CanvasPosition = Vector2.new(0, y) })
-			it.R.Flash()
+			R.Flash()
 		end)
 	end
 	local function focusLook(on)
@@ -7723,6 +8302,9 @@ local function cfgName(name)
 end
 function SaveManager.SetFolder(a, b)
 	SaveManager.Folder = cleanFolder(managerArg(SaveManager, a, b))
+	for _, W in ipairs(Mochi.Windows) do
+		if not W.Destroyed and #W._drawers > 0 then Mochi._readOpen(W) end
+	end
 end
 function SaveManager.SetIgnoreIndexes(a, b)
 	for _, id in ipairs(listOf(managerArg(SaveManager, a, b))) do SaveManager.Ignore[id] = true end
@@ -7859,7 +8441,7 @@ end
 function SaveManager.BuildConfigSection(a, b)
 	local tab = managerArg(SaveManager, a, b)
 	local W = tab._W
-	if not SaveManager.Folder then SaveManager.Folder = W._dir end
+	if not SaveManager.Folder then SaveManager.SetFolder(W._dir) end
 	InterfaceManager._finish(W)
 	local sec = tab:AddSection("Configuration")
 	local nameIn = sec:AddInput("ConfigName", { Title = "Config name", Icon = "save", Placeholder = "my-config" })
